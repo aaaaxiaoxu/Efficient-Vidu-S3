@@ -2,9 +2,7 @@
 
 [![Hugging Face Weights](https://img.shields.io/badge/Hugging%20Face-Weights-FFD21E?style=flat&logo=huggingface&logoColor=FFD21E)](https://huggingface.co/yunfengWu/tiny-sr4x) [![ModelScope Weights](https://img.shields.io/badge/ModelScope-Weights-624AFF?style=flat)](https://www.modelscope.cn/models/WillWu111/tiny-sr4x)
 
-This project ports the GB10 Rust scheduler, CUDA Driver runtime, and C++/CUDA operators to the NVIDIA RTX 5090 (SM120). Rust manages the persistent worker, GPU queues, and KV cache memory. Python and PyTorch handle Avatar Mini model loading, audio conditioning, and LightVAE. The default configuration uses Avatar Mini's INT8 W8A8 weights, keeps BF16 layers at their original precision, and runs all 24 layers.
-
-On NVIDIA GB10, the two-step, 21-layer W8A8 + BF16 configuration averaged **24.57–24.89 FPS** across three 30-second requests at a native portrait resolution of **192 × 432**. The timing includes uncached audio conditioning and MP4 encoding. The build instructions below target the RTX 5090 port.
+Efficient Vidu S3 uses Rust scheduling, custom C++/CUDA kernels, and ×4 super-resolution to deliver real-time avatar video at **1152p on NVIDIA GB10** and **1280p on RTX 5090**. The runtime also supports backbone pruning and NVFP4 quantization.
 
 ## Contributions
 
