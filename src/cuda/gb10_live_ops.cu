@@ -4,6 +4,7 @@
 
 using bf = __nv_bfloat16;
 struct alignas(8) Four { bf a[4]; };
+struct alignas(16) Eight { bf a[8]; };
 
 template<bool Max>
 __device__ float reduce(float value) {
@@ -56,9 +57,35 @@ __global__ void norm_mod(const Four *x, const Four *scale, Four *out) {
     }
 }
 
+// Recompute the gate in the subsequent NVFP4 packer instead of spilling the
+// whole BF16 intermediate. The first pass only writes a per-block maximum.
+__global__ void gate_max(const Eight *x, int cols, float *partials) {
+    const int col = blockIdx.x * 256 + threadIdx.x;
+    float peak = 0.f;
+    if (col < cols) {
+        const int i = 2 * blockIdx.y * cols + col;
+        auto g = x[i], up = x[i + cols];
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) {
+            float gate = float(g.a[k]);
+            bf value = bf((gate / (1.f + expf(-gate))) * float(up.a[k]));
+            peak = fmaxf(peak, fabsf(float(value)));
+        }
+    }
+    peak = reduce<true>(peak);
+    if (!threadIdx.x) partials[blockIdx.y * gridDim.x + blockIdx.x] = peak;
+}
+
 extern "C" int live_norm_scale(const Four *x, const Four *scale, Four *out,
                                 int rows, cudaStream_t stream) {
     if (rows < 1) return cudaErrorInvalidValue;
     norm_mod<<<rows, 256, 0, stream>>>(x, scale, out);
+    return cudaGetLastError();
+}
+
+extern "C" int live_gate_max(const Eight *x, int rows, int cols, float *partials,
+                             cudaStream_t stream) {
+    if (cols <= 0 || cols % 64 || rows <= 0 || rows > 65535) return cudaErrorInvalidValue;
+    gate_max<<<dim3((cols+2047)/2048, rows), 256, 0, stream>>>(x, cols/8, partials);
     return cudaGetLastError();
 }

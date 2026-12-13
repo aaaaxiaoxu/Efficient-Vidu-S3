@@ -72,14 +72,19 @@ class NVFP4Backbone:
         self.fused_swiglu = False
         self.silu_probe = None
         self.silu_calls = 0
+        self.gate_pack = None
         original_ffn = GatedMLP.forward
 
         def forward(block, x):
             if self.fused_swiglu and isinstance(block.linear_fc2, NVFP4Linear):
                 proj = block.linear_fc1(x)
                 flat = proj.reshape(-1, proj.shape[-1]).contiguous()
-                gated = torch.ops.gb10_w8a8.swiglu_bf16(flat)
                 self.silu_calls += 1
+                if self.gate_pack is not None:
+                    fc2 = block.linear_fc2
+                    packed, scales, alpha = self.gate_pack(flat, fc2)
+                    return fc2.packed_forward(packed, scales, alpha, proj.shape[:-1], proj.dtype)
+                gated = torch.ops.gb10_w8a8.swiglu_bf16(flat)
                 return block.linear_fc2(gated.reshape(*proj.shape[:-1], gated.shape[-1]))
             return original_ffn(block, x)
 
