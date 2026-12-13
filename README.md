@@ -49,29 +49,43 @@ All rows start from 288 × 512 with two denoising steps and use Real-ESRGAN Gene
 
 ### Quantized two-step output without super-resolution
 
-These two-step tests generate portrait video at its native resolution and include LightVAE decoding and MP4 encoding. Both quantization paths preserve the original BF16 projections. The 21-layer runs skip layers 17–19, using 1-based indexing. The NVFP4 and 21-layer results use sustained, 30-second uncached audio requests. The cached column shows the fastest measured run.
+Vidu renders at the listed portrait resolution in two denoising steps. Throughput includes LightVAE decoding and MP4 encoding. Both precision modes preserve the original BF16 projections.
 
-| Ours Output | W8A8 · 24 layers<br>Uncached FPS | W8A8 · 24 layers<br>Cached FPS | W8A8 · 21 layers<br>Uncached FPS | NVFP4 · 24 layers<br>Uncached FPS | NVFP4 · 21 layers<br>Uncached FPS |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| 288 × 512 | — | **42.98** | — | — | — |
-| 304 × 544 | — | **38.75** | — | — | — |
-| 320 × 568 | — | **34.08** | — | — | — |
-| 336 × 592 | — | **31.89** | — | — | — |
-| 352 × 624 | **26.48** | **29.61** | — | — | — |
-| 352 × 640 | **25.46** | **26.91** | — | — | — |
-| 360 × 640 | **21.80** | **25.13** | **25.35** | — | — |
-| 368 × 656 | **22.00** | **24.01** | **24.45** | **25.72** | — |
-| 376 × 672 | — | **22.67** | — | — | — |
-| **384 × 688** | — | **21.77** | **22.41** | **23.37** | **26.34** |
-| 392 × 704 | — | — | — | — | **24.41** |
-| 400 × 720 | — | — | — | — | **21.70** |
+#### NVFP4 and layer skipping
 
-- **Highest resolution with stable delivery.** NVFP4 with 21 layers reached **26.34 FPS** at **384 × 688**. All 59 output intervals stayed within 500 ms, with a maximum of 499.7 ms. At 392 × 704, it averaged **24.41 FPS** and 16 of 59 intervals exceeded 500 ms.
-- **Highest resolution with all 24 layers and stable delivery.** NVFP4 reached **25.72 FPS** at **368 × 656**, with all 59 intervals within 500 ms. The 24-layer W8A8 baseline reached **25.46 FPS** at 352 × 640 and kept all 59 intervals within 500 ms, with a maximum of 494 ms.
-- **Quality at 384 × 688.** The 21-layer run executed 208 NVFP4 projections and preserved 45 BF16 projections. On the same clip, its SSIM against the 24-layer NVFP4 run was 0.867.
+FPS measured on 30-second requests with uncached audio. The 21-layer variants skip layers 17–19 using 1-based indexing.
+
+| Ours Output | W8A8 · 21 layers | NVFP4 · 24 layers | NVFP4 · 21 layers |
+| :--- | ---: | ---: | ---: |
+| 360 × 640 | **25.35** | — | — |
+| **368 × 656** | **24.45** | **25.72** | — |
+| **384 × 688** | **22.41** | **23.37** | **26.34** |
+| 392 × 704 | — | — | **24.41** |
+| 400 × 720 | — | — | **21.70** |
+
+- **Stable at 384 × 688.** NVFP4 with 21 layers averaged **26.34 FPS**, with all 59 output intervals within 500 ms and a maximum of 499.7 ms. At 392 × 704 it averaged **24.41 FPS**, with 16 intervals over 500 ms.
+- **Stable at 368 × 656 with all 24 layers.** NVFP4 averaged **25.72 FPS**, with all 59 intervals within 500 ms.
+- **Quality at 384 × 688.** The 21-layer run executed 208 NVFP4 projections and preserved 45 BF16 projections. Its SSIM against the 24-layer NVFP4 run on the same clip was 0.867.
 
 <details>
-<summary>24-layer W8A8 benchmark notes</summary>
+<summary>W8A8 baseline · 24 layers</summary>
+
+The cached column shows the fastest measured run at each resolution.
+
+| Ours Output | Uncached Audio FPS | Cached Audio FPS |
+| :--- | ---: | ---: |
+| 288 × 512 | — | **42.98** |
+| 304 × 544 | — | **38.75** |
+| 320 × 568 | — | **34.08** |
+| 336 × 592 | — | **31.89** |
+| 352 × 624 | **26.48** | **29.61** |
+| 352 × 640 | **25.46** | **26.91** |
+| 360 × 640 | **21.80** | **25.13** |
+| 368 × 656 | **22.00** | **24.01** |
+| 376 × 672 | — | **22.67** |
+| 384 × 688 | — | **21.77** |
+
+The W8A8 baseline reached **25.46 FPS** at 352 × 640 with all 59 output intervals within 500 ms. The longest interval was 494 ms.
 
 The larger runs use expandable CUDA allocator segments and share packed KV scratch across ten attention layers, or across 16 layers for 368 × 656 and above. At 360 × 640 the runner pads the backbone input to 368 × 640 and crops back to the listed output size. The sustained cached run at that size reached **22.53 FPS**. At 368 × 656, three of nine short-clip delivery intervals exceeded 500 ms.
 
