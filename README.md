@@ -52,18 +52,18 @@ Throughput is encoded frames divided by request wall time with the models alread
 
 ### With super-resolution
 
-Vidu uses W8A8 + BF16 with all 24 layers. Each cell shows the fastest measured run for that configuration and audio cache state. A dash indicates an unreported result. These results use stock FP16 Real-ESRGAN General weights. For x2 output, the pipeline renders at x4 and then downsamples.
+Vidu uses W8A8 + BF16 with all 24 layers. Each cell shows the fastest measured run for that configuration and audio cache state. These results use stock FP16 Real-ESRGAN General weights. For x2 output, the pipeline renders at x4 and then downsamples.
 
 | Vidu Coarse Output | Vidu Denoising Steps | Ours Upscaler | Ours Output | Uncached Audio FPS | Cached Audio FPS |
 | :--- | ---: | :---: | :--- | ---: | ---: |
 | 288 × 512 | 2 | x2 | 576 × 1024 | **35.59** | **38.92** |
 | 288 × 512 | 2 | x4 | 1152 × 2048 | **33.87** | **35.69** |
 | 288 × 512 | 3 | x4 | 1152 × 2048 | **27.17** | **28.29** |
-| 304 × 528 | 3 | x2 | 608 × 1056 | **25.72** | — |
-| 304 × 528 | 3 | x4 | 1216 × 2112 | **25.22** | — |
+| 304 × 528 | 3 | x2 | 608 × 1056 | **25.72** | **27.18** |
+| 304 × 528 | 3 | x4 | 1216 × 2112 | **25.22** | **26.59** |
 | 320 × 568 | 2 | x4 | 1280 × 2272 | **27.31** | **28.51** |
-| 336 × 592 | 2 | x4 | 1344 × 2368 | **24.38** | — |
-| 336 × 608 | 2 | x2 | 672 × 1216 | **24.96** | — |
+| 336 × 592 | 2 | x4 | 1344 × 2368 | **24.38** | **25.67** |
+| 336 × 608 | 2 | x2 | 672 × 1216 | **24.96** | **25.97** |
 
 <details>
 <summary>Voice-driven upscaling tests</summary>
