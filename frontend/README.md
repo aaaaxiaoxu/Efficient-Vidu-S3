@@ -1,6 +1,6 @@
 # Efficient Vidu S3 comparison gallery
 
-[Live demo](https://aaaaxiaoxu.github.io/Efficient-Vidu-s3/) · [Page entry point](index.html)
+[Live demo](https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/) · [Page entry point](index.html)
 
 Open `frontend/index.html` in a browser with H.264 and AAC support. No
 package installation, model weights, inference server or build is required.
