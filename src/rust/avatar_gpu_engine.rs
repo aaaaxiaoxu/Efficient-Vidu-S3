@@ -215,3 +215,55 @@ pub unsafe extern "C" fn gb10_engine_run(
         Err(code) => code,
     }
 }
+
+// One chunk produces three latents, each decoding to four RGB frames.
+// The portrait head (frame zero) is submitted before entering this queue.
+#[cfg(gb10)]
+#[no_mangle]
+pub unsafe extern "C" fn gb10_engine_run_frames(
+    r: &Engine, count: usize, calculate: Chunk, decode: Chunk,
+    submit: extern "C" fn(usize, usize) -> Status,
+    ceiling: usize, lead_s: f64, adaptive: c_int, ms: *mut f32,
+) -> Status {
+    if !matches!(ceiling, 2 | 4 | 6) || !lead_s.is_finite() { return -8; }
+    let epoch = std::time::Instant::now();
+    let work = thread::scope(|scope| {
+        // Rendezvous: queue the consumer's wait before reusing either event slot.
+        let (send, receive) = mpsc::sync_channel::<usize>(0);
+        let consumer = scope.spawn(move || -> Result<(), Status> {
+            check(cuCtxPushCurrent_v2(r.context))?;
+            let result = (|| {
+                for group in receive {
+                    check(cuStreamWaitEvent(r.streams[2], r.sr_ready[group % DEPTH], 0))?;
+                    for frame in group * 4 + 1..=group * 4 + 4 {
+                        let slack = lead_s + frame as f64 / 24.0 - epoch.elapsed().as_secs_f64();
+                        let credits = if adaptive == 0 { ceiling }
+                            else if slack > 0.44 { 2 } else if slack > 0.30 { 4 } else { 6 };
+                        check(submit(frame, ceiling.min(credits)))?;
+                    }
+                }
+                Ok(())
+            })();
+            cuCtxPopCurrent_v2(&mut 0);
+            result
+        });
+        let produced = run(r, count, calculate, |seq| {
+            for group in seq * 3..seq * 3 + 3 {
+                let code = decode(group);
+                if code != 0 { return code; }
+                let code = cuEventRecord(r.sr_ready[group % DEPTH], r.streams[1]);
+                if code != 0 { return code; }
+                if send.send(group).is_err() { return -6; }
+            }
+            0
+        });
+        drop(send);
+        consumer.join().map_err(|_| -7)??;
+        produced
+    });
+    let tails = r.streams.map(|s| cuStreamSynchronize(s));
+    match work {
+        Ok(time) => { *ms = time; tails.into_iter().find(|s| *s != 0).unwrap_or(0) }
+        Err(code) => code,
+    }
+}
