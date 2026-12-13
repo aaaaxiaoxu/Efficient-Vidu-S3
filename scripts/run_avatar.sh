@@ -1,8 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -lt 5 || $# -gt 8 ]]; then
-    printf 'Usage: %s WEIGHTS PORTRAIT AUDIO PROMPT OUTPUT [WIDTHxHEIGHT] [STEPS] [CHUNKS]\n' "$0" >&2
+usage() {
+    printf 'Usage %s WEIGHTS PORTRAIT AUDIO PROMPT OUTPUT [WIDTHxHEIGHT] [STEPS] [CHUNKS] [OPTIONS]\n' "$0"
+    printf '  --steps 2|3                    Denoising steps (default 3)\n'
+    printf '  --quantization official|nvfp4  Backbone precision (default official W8A8 + BF16)\n'
+    printf '  --drop-layers 17,18,19          One-based backbone layers to skip (default all 24 run)\n'
+}
+
+if [[ "${1:-}" == -h || "${1:-}" == --help ]]; then
+    usage
+    exit 0
+fi
+if [[ $# -lt 5 ]]; then
+    usage >&2
     exit 2
 fi
 weights=$1
@@ -10,9 +21,49 @@ portrait=$2
 audio=$3
 prompt=$4
 output=$5
-size="${6:-288x512}"
-steps="${7:-2}"
-chunks="${8:-10}"
+shift 5
+size=288x512
+steps=3
+chunks=10
+quantization=official
+drop_layers=
+for field in size steps chunks; do
+    [[ $# -gt 0 && $1 != -* ]] || break
+    if [[ -n "$1" ]]; then
+        printf -v "$field" '%s' "$1"
+    fi
+    shift
+done
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --steps|--quantization|--drop-layers)
+            if [[ $# -lt 2 || $2 == --* ]]; then
+                printf '%s requires a value\n' "$1" >&2
+                exit 2
+            fi
+            case "$1" in
+                --steps) steps=$2 ;;
+                --quantization) quantization=$2 ;;
+                --drop-layers) drop_layers=$2 ;;
+            esac
+            shift 2
+            ;;
+        *) printf 'Unexpected argument %s\n' "$1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+case "$steps" in
+    2|3) ;;
+    *) printf 'STEPS must be 2 or 3\n' >&2; exit 2 ;;
+esac
+case "$quantization" in
+    official) kernel=cpp_tiles ;;
+    nvfp4) kernel=cpp_nvfp4_keepbf16 ;;
+    *) printf '%s must be official or nvfp4\n' '--quantization' >&2; exit 2 ;;
+esac
+if [[ -n "$drop_layers" && ! "$drop_layers" =~ ^([1-9]|1[0-9]|2[0-3])(,([1-9]|1[0-9]|2[0-3]))*$ ]]; then
+    printf '%s must be a comma-separated list of layers 1 through 23\n' '--drop-layers' >&2
+    exit 2
+fi
 case "$chunks" in
     8|10|60) ;;
     *) printf 'CHUNKS must be 8, 10 or 60\n' >&2; exit 2 ;;
@@ -40,7 +91,7 @@ fi
 mkdir -p "$output"
 plan=$(mktemp "$output/dispatch.XXXXXX")
 trap 'rm -f -- "$plan"' EXIT
-printf 'avatar native cpp_tiles %s complete\n' "$chunks" > "$plan"
+printf 'avatar native %s %s complete%s\n' "$kernel" "$chunks" "${drop_layers:+ $drop_layers}" > "$plan"
 
 export PYTHONPATH="$runtime:$upstream${PYTHONPATH:+:$PYTHONPATH}"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1

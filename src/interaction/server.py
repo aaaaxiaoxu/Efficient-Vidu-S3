@@ -283,7 +283,11 @@ def main():
     parser.add_argument("--prompt-file", type=Path, required=True)
     parser.add_argument("--sr-weights", type=Path, required=True, help="TinySR4x checkpoint")
     parser.add_argument("--size", default="288x512", help="Backbone width × height")
-    parser.add_argument("--steps", type=int, choices=(2, 3), default=2)
+    parser.add_argument("--steps", type=int, choices=(2, 3), default=3, help="Denoising steps (default 3)")
+    parser.add_argument("--quantization", choices=("official", "nvfp4"), default="official",
+                        help="Backbone precision (default official W8A8 + BF16)")
+    parser.add_argument("--drop-layers", default="", metavar="17,18,19",
+                        help="One-based backbone layers to skip (default all 24 run)")
     parser.add_argument("--allocator-headroom-gib", type=float, default=6)
     parser.add_argument("--build-dir", type=Path,
                         default=Path(os.environ.get("VIDU_BUILD_DIR", REPO / "bin")))
@@ -307,6 +311,10 @@ def main():
             raise ValueError
     except ValueError:
         parser.error("--size must be an even width and height, such as 288x512")
+    if cfg.drop_layers:
+        layers = cfg.drop_layers.split(",")
+        if len(set(layers)) != len(layers) or not all(re.fullmatch(r"[1-9]|1[0-9]|2[0-3]", layer) for layer in layers):
+            parser.error("--drop-layers must list distinct backbone layers from 1 to 23, separated by commas")
     if not math.isfinite(cfg.allocator_headroom_gib) or cfg.allocator_headroom_gib < 0:
         parser.error("--allocator-headroom-gib must be finite and nonnegative")
     if not cfg.weights.is_dir():

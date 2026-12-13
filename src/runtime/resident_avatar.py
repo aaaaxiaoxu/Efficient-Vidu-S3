@@ -608,7 +608,7 @@ def main():
     for flag in ("image", "audio", "long-audio", "prompt-file", "output"):
         p.add_argument("--" + flag, type=Path, required=True)
     p.add_argument("--size", type=size_arg, default=(228, 512))
-    p.add_argument("--steps", type=int, choices=sorted(SCHEDULES), default=2)
+    p.add_argument("--steps", type=int, choices=sorted(SCHEDULES), default=3)
     p.add_argument("--weights", type=Path, default=Path("weights"))
     p.add_argument("--allocator-headroom-gib", type=float, default=2.0,
                    help="Keep this much device memory outside PyTorch for Rust KV and driver allocations")

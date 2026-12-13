@@ -35,6 +35,8 @@ class InteractiveWorker:
         self.scratch = None
         self.lock = None
         self.allocator_set = False
+        self.kernel = "cpp_nvfp4_keepbf16" if config.quantization == "nvfp4" else "cpp_tiles"
+        self.drop_layers = config.drop_layers
         config.gpu_lock.parent.mkdir(parents=True, exist_ok=True)
         try:
             self.lock = config.gpu_lock.open("a+")
@@ -83,7 +85,8 @@ class InteractiveWorker:
             args.audio = args.long_audio = audio
             avatar.audio_cache.clear()
             try:
-                avatar.start("avatar", "native", "cpp_tiles", chunks, output_path=destination, fragmented=True)
+                avatar.start("avatar", "native", self.kernel, chunks, self.drop_layers,
+                             output_path=destination, fragmented=True)
                 avatar.run_native()
                 result = avatar.finish()
                 finished = True

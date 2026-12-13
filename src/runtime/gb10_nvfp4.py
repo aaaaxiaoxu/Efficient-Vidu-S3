@@ -1,4 +1,4 @@
-"""Native GB10 NVFP4 (E2M1 inputs, E4M3 block scales) for the Avatar backbone."""
+"""Native Blackwell NVFP4 (E2M1 inputs, E4M3 block scales) for the Avatar backbone."""
 
 from collections import Counter
 import time
@@ -90,11 +90,18 @@ class NVFP4Backbone:
 
     def enable(self, model, dropped, fused_swiglu, keep_bf16=False):
         from engine.transformer.modules.quantized import Int8Linear
-        from vllm import _custom_ops as ops
 
-        cache = self.entries.setdefault(dropped, {})
-        if not cache and not ops.cutlass_scaled_mm_supports_fp4(121):
-            raise RuntimeError("This GB10 runtime has no native CUTLASS NVFP4 GEMM")
+        cache = self.entries.setdefault((dropped, keep_bf16), {})
+        try:
+            from vllm import _custom_ops as ops
+
+            if not cache:
+                major, minor = torch.cuda.get_device_capability()
+                capability = 10 * major + minor
+                if not ops.cutlass_scaled_mm_supports_fp4(capability):
+                    raise RuntimeError(f"The installed vLLM build has no native CUTLASS NVFP4 GEMM for SM{capability}")
+        except (ImportError, AttributeError) as error:
+            raise RuntimeError("NVFP4 requires vLLM with CUDA CUTLASS ops. See the README installation command.") from error
         started = time.perf_counter()
         converted = []
         packed_now = 0

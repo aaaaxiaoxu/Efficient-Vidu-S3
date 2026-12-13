@@ -4,9 +4,9 @@
 
 Efficient Vidu S3 uses Rust scheduling, custom C++/CUDA kernels, and ×4 super-resolution to deliver real-time avatar video at **1152p on NVIDIA GB10** and **1344p on RTX 5090**. The runtime also supports backbone pruning and NVFP4 quantization.
 
-https://github.com/user-attachments/assets/f16d7371-a6e5-4e30-9ff9-74452db777b5
+https://github.com/user-attachments/assets/d24e2bed-5dd9-40fa-be9c-893b90859f88
 
-*Twelve portrait clips comparing official Vidu S3 with its built-in Refiner (left) and our pipeline with General ×4 (right).*
+*Six portrait dialogues comparing Vidu S3 with its official Refiner (left) and our pipeline with Real-ESRGAN General ×4 (right). FPS labels refer to prior benchmarks.*
 
 ## Contributions
 
@@ -132,12 +132,12 @@ Download `tiny_sr4x.safetensors` and place it in `weights/`. [Hugging Face](http
 
 ## Run
 
-Supply a reference portrait, a driving speech file, and a UTF-8 prompt file. Specify the dimensions as width × height. Use `288x512` for portrait or `512x288` for landscape. Choose either 2 or 3 denoising steps.
+Supply a reference portrait, a driving speech file, and a UTF-8 prompt file. The default uses **three denoising steps**, the official **W8A8 + BF16** weights, and **all 24 backbone layers**. Specify the dimensions as width × height. Use `288x512` for portrait or `512x288` for landscape.
 
 Each chunk covers 0.5 seconds. The supported chunk counts are `8`, `10`, and `60`, corresponding to 4, 5, and 30 seconds. The runner pads shorter audio with silence and rejects audio longer than the selected duration.
 
 ```bash
-./scripts/run_avatar.sh weights portrait.png speech.wav prompt.txt runs/portrait 288x512 2 10
+./scripts/run_avatar.sh weights portrait.png speech.wav prompt.txt runs/portrait
 ```
 
 The script writes a 24 FPS video to `runs/portrait/avatar/avatar_lr.mp4`. The accompanying `timings.json` records per-stage timings and GPU runtime metrics. Calculate processing throughput as `frames / wall_s`. The worker's initial load time is recorded separately in `resident_load.json`.
@@ -146,14 +146,42 @@ Use `VIDU_UPSTREAM_DIR` and `VIDU_BUILD_DIR` to override the upstream source and
 
 ### Generate a 1152 × 2048 portrait video
 
-Use the same Avatar Mini weights, portrait, driving audio, and prompt as the low-resolution launcher. This command runs Vidu at **288 × 512** with two denoising steps and streams decoded RGB through TinySR4x before MP4 encoding.
+Use the same Avatar Mini weights, portrait, driving audio, and prompt as the low-resolution launcher. This command runs Vidu at **288 × 512** with three denoising steps and streams decoded RGB through TinySR4x before MP4 encoding.
 
 ```bash
 VIDU_SR_WEIGHTS=weights/tiny_sr4x.safetensors \
-  ./scripts/run_avatar.sh weights portrait.png speech.wav prompt.txt runs/portrait_x4 288x512 2 10
+  ./scripts/run_avatar.sh weights portrait.png speech.wav prompt.txt runs/portrait_x4
 ```
 
-The resulting video with audio is at `runs/portrait_x4/avatar/avatar_tiny_sr4x.mp4`. Set the step argument to `3` for three-step Vidu generation.
+The resulting video with audio is at `runs/portrait_x4/avatar/avatar_tiny_sr4x.mp4`.
+
+### Choose steps, quantization, and pruning
+
+The batch and browser launchers accept the same three options. Each option can be set independently, with or without TinySR4x in the batch launcher.
+
+| Setting | Default | Optional setting |
+| :--- | :--- | :--- |
+| Denoising steps | `--steps 3` | `--steps 2` |
+| Backbone precision | `--quantization official` (official W8A8 + BF16) | `--quantization nvfp4` (convert W8A8 projections to NVFP4 and retain BF16 projections) |
+| Backbone layers | All 24 layers | `--drop-layers 17,18,19` (skip these one-based layers and run the remaining 21) |
+
+The batch launcher still accepts the positional arguments `[WIDTHxHEIGHT] [STEPS] [CHUNKS]`. Pass named options after those arguments. To prune a custom set, pass distinct comma-separated layer numbers from 1 to 23.
+
+NVFP4 packs the official checkpoint at runtime and requires a vLLM build with native CUTLASS NVFP4 kernels. For the RTX 5090 CUDA 12.8 and PyTorch 2.8 setup above, install the optional dependency using the [vLLM CUDA 12.8 wheels](https://docs.vllm.ai/en/v0.10.2/getting_started/installation/gpu.html).
+
+```bash
+python -m pip install -r requirements.txt 'vllm==0.10.2' --extra-index-url https://download.pytorch.org/whl/cu128
+```
+
+For example, this runs two steps with NVFP4 and skips layers 17–19 before ×4 upscaling.
+
+```bash
+VIDU_SR_WEIGHTS=weights/tiny_sr4x.safetensors \
+  ./scripts/run_avatar.sh weights portrait.png speech.wav prompt.txt runs/portrait_x4_nvfp4 \
+  --steps 2 --quantization nvfp4 --drop-layers 17,18,19
+```
+
+The timing report records the applied denoising schedule, active and skipped layers, and NVFP4 execution counts when enabled.
 
 ### Upscale a video from an existing Vidu pipeline
 
