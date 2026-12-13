@@ -52,6 +52,9 @@ dispatch=("$build/avatar_dispatch" "$plan" -- "$python" -u "$runtime/resident_av
     --compress-tiles "$tuning/matmul_compress_tuning.json"
     --cpp-library "$build/gb10_w8a8_ops.so"
     --gpu-engine "$build/libavatar_gpu_compute.so" --native-tiles "$tuning/gb10_native_speed_tiles.json")
+if [[ -n "${VIDU_SR_WEIGHTS:-}" ]]; then
+    dispatch+=(--sr-weights "$VIDU_SR_WEIGHTS")
+fi
 if [[ -n "${VIDU_GPU_LOCK:-}" ]]; then
     flock "$VIDU_GPU_LOCK" "${dispatch[@]}"
 else

@@ -128,7 +128,7 @@ The complete official T5Gemma directory works as downloaded. If you reuse a four
 
 ### tiny-sr4x
 
-Download the distilled native ×4 checkpoint from either model hub. Launcher integration is pending. [Hugging Face](https://huggingface.co/yunfengWu/tiny-sr4x) · [ModelScope](https://www.modelscope.cn/models/WillWu111/tiny-sr4x)
+Download `tiny_sr4x.safetensors` and place it in `weights/`. [Hugging Face](https://huggingface.co/yunfengWu/tiny-sr4x) · [ModelScope](https://www.modelscope.cn/models/WillWu111/tiny-sr4x)
 
 ## Run
 
@@ -144,14 +144,65 @@ The script writes a 24 FPS video to `runs/portrait/avatar/avatar_lr.mp4`. The ac
 
 Use `VIDU_UPSTREAM_DIR` and `VIDU_BUILD_DIR` to override the upstream source and build directories. Jobs sharing a GPU can use the same `VIDU_GPU_LOCK` file to run one at a time.
 
+### Generate a 1152 × 2048 portrait video
+
+Use the same Avatar Mini weights, portrait, driving audio, and prompt as the low-resolution launcher. This command runs Vidu at **288 × 512** with two denoising steps and streams decoded RGB through TinySR4x before MP4 encoding.
+
+```bash
+VIDU_SR_WEIGHTS=weights/tiny_sr4x.safetensors \
+  ./scripts/run_avatar.sh weights portrait.png speech.wav prompt.txt runs/portrait_x4 288x512 2 10
+```
+
+The resulting video with audio is at `runs/portrait_x4/avatar/avatar_tiny_sr4x.mp4`. Set the step argument to `3` for three-step Vidu generation.
+
+### Upscale a video from an existing Vidu pipeline
+
+Pass a constant-frame-rate Vidu MP4 to the standalone upscaler. Use the coarse Vidu output as the input when you want to apply ×4 to the backbone resolution. The script preserves the video frame rate and copies the first audio stream.
+
+```bash
+python scripts/upscale_video.py coarse.mp4 enhanced.mp4 --sr-weights weights/tiny_sr4x.safetensors
+```
+
+### Browser voice interaction
+
+Start the local push-to-talk demo with the same Vidu inputs and TinySR4x weights. A fixture reply lets you try playback and video generation before configuring a voice provider.
+
+```bash
+./scripts/run_interactive.sh \
+  --weights weights --image portrait.png --prompt-file prompt.txt \
+  --sr-weights weights/tiny_sr4x.safetensors --fixture-reply speech.wav
+```
+
+Open `http://127.0.0.1:18765` in a browser that supports H.264 Media Source Extensions. For a remote GPU, forward port 18765 over SSH. Once the reply audio is available, the server generates the avatar video and sends fragmented MP4 as frames are encoded. It processes one turn at a time and accepts reply audio up to 12 seconds.
+
+To generate spoken replies, omit `--fixture-reply` and configure a server with `audio/transcriptions`, `chat/completions`, and `audio/speech` endpoints. The speech endpoint should return WAV. Supply the API key through your environment.
+
+```bash
+export VIDU_BENCH_BASE_URL=https://your-provider.example/v1
+export VIDU_BENCH_ASR_MODEL=your-asr-model
+export VIDU_BENCH_CHAT_MODEL=your-chat-model
+export VIDU_BENCH_TTS_MODEL=your-tts-model
+export VIDU_BENCH_VOICE=your-voice
+read -rsp 'Voice provider API key: ' VIDU_BENCH_API_KEY
+export VIDU_BENCH_API_KEY
+printf '\n'
+
+./scripts/run_interactive.sh \
+  --weights weights --image portrait.png --prompt-file prompt.txt \
+  --sr-weights weights/tiny_sr4x.safetensors
+```
+
+Per-turn timings are saved under `runs/interaction_metrics/`. Set the same `VIDU_GPU_LOCK` path in the batch launcher and browser demo when they share a GPU.
+
 ### Source layout
 
 ```text
 src/
-├── runtime/  Python inference worker and GB10 runtime modules
-├── rust/     Rust dispatcher and CUDA Driver runtime
-├── cuda/     C++/CUDA kernels and extension builder
-└── tuning/   Kernel tuning profiles
+├── interaction/  Local voice server and browser client
+├── runtime/      Python inference worker and GB10 runtime modules
+├── rust/         Rust dispatcher and CUDA Driver runtime
+├── cuda/         C++/CUDA kernels and extension builder
+└── tuning/       Kernel tuning profiles
 ```
 
 The upstream compatibility changes are in `scripts/adapt_upstream.py`.

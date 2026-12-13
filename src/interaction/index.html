@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vidu S3 交互延迟</title>
+<style>
+  :root { color-scheme: light dark; font: 15px/1.55 system-ui, sans-serif; }
+  body { margin: 0; background: light-dark(#f5f5f1, #171917); color: light-dark(#202621, #edf0ed); }
+  main { max-width: 850px; margin: 0 auto; padding: 36px 18px 64px; }
+  h1 { margin: 0 0 5px; font-size: clamp(26px, 4vw, 38px); letter-spacing: -.04em; }
+  p { margin: 0 0 16px; }
+  .subtle, dt { color: light-dark(#535d56, #aab5ad); }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  button, .file { box-sizing: border-box; font: inherit; padding: 7px 13px; border: 1px solid;
+    border-radius: 8px; cursor: pointer; background: light-dark(#fff, #252b26);
+    color: inherit; border-color: light-dark(#c7cec8, #465349); }
+  button:disabled, .file:has(input:disabled) { opacity: .5; cursor: default; }
+  button:focus-visible, .file:focus-within { outline: 3px solid #4b9271; outline-offset: 2px; }
+  #talk { touch-action: none; user-select: none; background: #246348; color: #fff; border-color: #246348; }
+  #talk[aria-pressed="true"] { background: #a62c3a; border-color: #a62c3a; }
+  .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #status { min-height: 1.5em; }
+  #status[data-error="true"] { color: light-dark(#9f263a, #ff9da8); }
+  video { display: block; width: 100%; height: clamp(230px, 55vh, 540px); background: #0d110e;
+    border-radius: 12px; object-fit: contain; }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+  dl > div { border-top: 1px solid light-dark(#c7cec8, #465349); padding-top: 8px; }
+  dd { margin: 2px 0 0; font-size: 23px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  summary { cursor: pointer; }
+  pre { overflow: auto; max-height: 370px; padding: 10px; background: light-dark(#fff, #222622); }
+</style>
+<main>
+  <h1>Vidu S3 交互延迟</h1>
+  <p class="subtle">启用麦克风后按住说话，松开即发送并开始计时。录音也可用空格键操作。</p>
+  <div class="controls">
+    <button id="enable">启用麦克风</button>
+    <button id="talk" disabled aria-pressed="false">按住说话</button>
+    <label class="file">发送 WAV<input id="wav" type="file" accept=".wav,audio/wav,audio/x-wav"></label>
+    <label><input id="sound" type="checkbox"> 播放声音</label>
+    <button id="manual" hidden>播放视频</button>
+    <button id="cancel" hidden>结束本轮</button>
+  </div>
+  <p id="status" role="status" aria-live="polite">等待录音或 WAV 文件。</p>
+  <video id="video" controls playsinline muted aria-label="流式生成的视频"></video>
+  <dl aria-label="浏览器延迟">
+    <div><dt>开始上传</dt><dd id="upload">—</dd></div>
+    <div><dt>收到首批字节</dt><dd id="bytes">—</dd></div>
+    <div><dt>首帧呈现</dt><dd id="frame">—</dd></div>
+    <div><dt>播放结束</dt><dd id="end">—</dd></div>
+    <div><dt>读取块 / 视频片段</dt><dd id="packets">—</dd></div>
+  </dl>
+  <details>
+    <summary>本轮浏览器和服务端计时</summary>
+    <pre id="details">等待本轮数据。</pre>
+  </details>
+</main>
+<script>
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const video = $("video");
+  const enable = $("enable");
+  const talk = $("talk");
+  const wav = $("wav");
+  const manual = $("manual");
+  const cancel = $("cancel");
+  const status = $("status");
+  let microphone;
+  let openingMicrophone = false;
+  let recording;
+  let active;
+  let videoURL;
+
+  $("sound").addEventListener("change", () => { video.muted = !$("sound").checked; });
+  video.addEventListener("volumechange", () => { $("sound").checked = !video.muted; });
+
+  function setStatus(message, error = false) {
+    status.textContent = message;
+    status.dataset.error = error;
+  }
+
+  function hasMicrophone() {
+    return microphone?.getAudioTracks().some((track) => track.readyState === "live");
+  }
+
+  function refreshControls() {
+    enable.disabled = openingMicrophone || Boolean(recording || active || hasMicrophone());
+    talk.disabled = !hasMicrophone() || Boolean(active) || Boolean(recording?.stopping);
+    wav.disabled = Boolean(recording || active);
+    cancel.hidden = !active;
+    talk.textContent = recording && !recording.stopping ? "松开发送" : "按住说话";
+    talk.setAttribute("aria-pressed", Boolean(recording && !recording.stopping));
+  }
+
+  function microphoneError(error) {
+    const messages = {
+      NotAllowedError: "麦克风权限未开启。请在浏览器站点权限中允许麦克风，或发送 WAV。",
+      NotFoundError: "未找到麦克风。请连接音频输入设备，或发送 WAV。",
+      NotReadableError: "无法读取麦克风。请关闭正在独占麦克风的程序，或发送 WAV。",
+    };
+    return messages[error.name] ?? `麦克风启动失败（${error.name}）。可发送 WAV 继续测试。`;
+  }
+
+  enable.addEventListener("click", async () => {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setStatus("麦克风需要 HTTPS 或 localhost。请从本机转发地址打开，或发送 WAV。", true);
+      return;
+    }
+    if (!window.MediaRecorder) {
+      setStatus("此浏览器无法直接录音。请用支持 MediaRecorder 的浏览器，或发送 WAV。", true);
+      return;
+    }
+    openingMicrophone = true;
+    refreshControls();
+    try {
+      microphone = await navigator.mediaDevices.getUserMedia({audio: true, video: false});
+      for (const track of microphone.getAudioTracks()) {
+        track.addEventListener("ended", () => {
+          if (recording) releaseRecording();
+          else if (!active) setStatus("麦克风已断开，可重新启用。");
+          refreshControls();
+        });
+      }
+      setStatus("麦克风已就绪。按住说话，松开后发送。");
+    } catch (error) {
+      setStatus(microphoneError(error), true);
+    } finally {
+      openingMicrophone = false;
+      refreshControls();
+    }
+  });
+
+  function startRecording(owner) {
+    if (recording || active || !hasMicrophone()) return false;
+    const preferredType = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"]
+      .find((type) => MediaRecorder.isTypeSupported(type));
+    try {
+      const recorder = new MediaRecorder(microphone, preferredType ? {mimeType: preferredType} : {});
+      const item = {recorder, owner, parts: [], startedAt: performance.now()};
+      recording = item;
+      recorder.addEventListener("dataavailable", (event) => {
+        if (event.data.size) item.parts.push(event.data);
+      });
+      recorder.addEventListener("error", (event) => {
+        if (recording !== item) return;
+        recording = undefined;
+        setStatus(`录音中断（${event.error?.name ?? "未知原因"}）。请重试或发送 WAV。`, true);
+        refreshControls();
+      });
+      recorder.addEventListener("stop", () => {
+        if (recording !== item) return;
+        recording = undefined;
+        const stoppedAt = item.stoppedAt ?? performance.now();
+        const mime = item.parts.find((part) => part.type)?.type || recorder.mimeType;
+        if (!mime || !item.parts.length) {
+          setStatus("浏览器未生成可发送的音频。请按住稍长一些，或发送 WAV。", true);
+          refreshControls();
+          return;
+        }
+        void runTurn(new Blob(item.parts, {type: mime}), "microphone", stoppedAt, stoppedAt - item.startedAt);
+      }, {once: true});
+      recorder.start();
+      setStatus("正在录音。松开发送。");
+      refreshControls();
+      return true;
+    } catch (error) {
+      recording = undefined;
+      setStatus(`无法录音（${error.name}）。请重试或发送 WAV。`, true);
+      refreshControls();
+      return false;
+    }
+  }
+
+  function releaseRecording() {
+    if (!recording || recording.stopping) return;
+    recording.stopping = true;
+    recording.stoppedAt = performance.now();
+    if (recording.recorder.state !== "inactive") recording.recorder.stop();
+    setStatus("正在整理录音。");
+    refreshControls();
+  }
+
+  talk.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    if (startRecording(event.pointerId)) talk.setPointerCapture(event.pointerId);
+  });
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    talk.addEventListener(name, (event) => {
+      if (recording?.owner === event.pointerId) releaseRecording();
+    });
+  }
+  for (const name of ["keydown", "keyup"]) {
+    talk.addEventListener(name, (event) => {
+      if (![" ", "Enter"].includes(event.key)) return;
+      event.preventDefault();
+      if (name === "keydown" && !event.repeat) startRecording("keyboard");
+      else if (name === "keyup" && recording?.owner === "keyboard") releaseRecording();
+    });
+  }
+  talk.addEventListener("click", (event) => {
+    if (event.detail !== 0) return;
+    if (recording?.owner === "assistive") releaseRecording();
+    else startRecording("assistive");
+  });
+  window.addEventListener("blur", () => { if (recording) releaseRecording(); });
+  window.addEventListener("pagehide", () => {
+    active?.controller.abort();
+    microphone?.getTracks().forEach((track) => track.stop());
+    if (videoURL) URL.revokeObjectURL(videoURL);
+  });
+
+  wav.addEventListener("change", () => {
+    const file = wav.files[0];
+    wav.value = "";
+    if (!file || active || recording) return;
+    if (!/\.wav$/i.test(file.name) || !file.size) {
+      setStatus("请选择非空的 .wav 音频文件。", true);
+      return;
+    }
+    void runTurn(new Blob([file], {type: file.type || "audio/wav"}), "audio_file", performance.now(), null);
+  });
+
+  const fourCC = (bytes, offset) => String.fromCharCode(...bytes.subarray(offset, offset + 4));
+
+  // Fetch may split an MP4 box anywhere. Only the in-progress header is retained.
+  class FragmentScanner {
+    header = new Uint8Array(16);
+    headerBytes = 0;
+    headerSize = 8;
+    offset = 0;
+    remaining = 0;
+    fragments = 0;
+    moov = null;
+
+    finishBox() {
+      if (this.type === "moof") this.fragments++;
+      if (this.type === "moov") this.moov = [this.boxStart, this.offset];
+    }
+
+    push(bytes) {
+      for (let position = 0; position < bytes.length;) {
+        if (this.remaining) {
+          const count = Math.min(this.remaining, bytes.length - position);
+          this.remaining -= count;
+          this.offset += count;
+          position += count;
+          if (!this.remaining) this.finishBox();
+          continue;
+        }
+        const count = Math.min(this.headerSize - this.headerBytes, bytes.length - position);
+        this.header.set(bytes.subarray(position, position + count), this.headerBytes);
+        this.headerBytes += count;
+        this.offset += count;
+        position += count;
+        if (this.headerBytes < this.headerSize) continue;
+        const view = new DataView(this.header.buffer);
+        let size = view.getUint32(0);
+        if (size === 1 && this.headerSize === 8) {
+          this.headerSize = 16;
+          continue;
+        }
+        if (size === 1) size = Number(view.getBigUint64(8));
+        if (size && (!Number.isSafeInteger(size) || size < this.headerSize)) {
+          throw new Error("收到无效的视频数据。");
+        }
+        this.type = fourCC(this.header, 4);
+        this.boxStart = this.offset - this.headerSize;
+        this.remaining = size ? size - this.headerSize : Infinity;
+        this.headerBytes = 0;
+        this.headerSize = 8;
+        if (!this.remaining) this.finishBox();
+      }
+    }
+  }
+
+  function concatenate(chunks, size) {
+    const result = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      result.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return result;
+  }
+
+  function codecFromMoov(moov) {
+    const view = new DataView(moov.buffer, moov.byteOffset, moov.byteLength);
+    let h264;
+    let aac = false;
+    for (let offset = 4; offset + 4 <= moov.length; offset++) {
+      const letter = moov[offset];
+      if (letter !== 97 && letter !== 109) continue;
+      const kind = fourCC(moov, offset);
+      if (kind !== "avcC" && kind !== "mp4a") continue;
+      const size = view.getUint32(offset - 4);
+      if (size < 8 || offset - 4 + size > moov.length) continue;
+      if (kind === "mp4a") aac = true;
+      if (kind === "avcC" && size >= 12 && moov[offset + 4] === 1) {
+        const profile = [...moov.subarray(offset + 5, offset + 8)]
+          .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+        h264 = `avc1.${profile}`;
+      }
+    }
+    if (!h264) return {mime: 'video/mp4; codecs="avc1.42c01f, mp4a.40.2"', origin: "fallback"};
+    return {
+      mime: `video/mp4; codecs="${h264}${aac ? ", mp4a.40.2" : ""}"`,
+      origin: "avcC",
+    };
+  }
+
+  const relative = (run, time) => time === undefined ? null : Math.round((time - run.stoppedAt) * 100) / 100;
+
+  function showTimings(run) {
+    for (const [id, time] of [["upload", run.uploadAt], ["bytes", run.firstByteAt],
+      ["frame", run.firstFrameAt], ["end", run.endedAt]]) {
+      $(id).textContent = time === undefined ? "—" : `${Math.round(relative(run, time))} 毫秒`;
+    }
+    $("packets").textContent = `${run.reads} / ${run.scanner.fragments}`;
+  }
+
+  function metrics(run, phase) {
+    const quality = video.getVideoPlaybackQuality?.();
+    return {
+      turn_id: run.id,
+      status: phase,
+      source: run.source,
+      audio_content_type: run.contentType,
+      audio_bytes: run.audioBytes,
+      recording_duration_ms: run.recordingDuration === null ? null : Math.round(run.recordingDuration),
+      upload_start_ms: relative(run, run.uploadAt),
+      response_headers_ms: relative(run, run.headersAt),
+      first_byte_ms: relative(run, run.firstByteAt),
+      first_append_ms: relative(run, run.firstAppendAt),
+      first_decoded_frame_ms: relative(run, run.firstDecodedAt),
+      first_frame_ms: relative(run, run.firstFrameAt),
+      first_frame_method: run.frameMethod ?? null,
+      playback_start_ms: relative(run, run.playingAt),
+      manual_play_ms: relative(run, run.manualAt),
+      network_complete_ms: relative(run, run.networkAt),
+      render_complete_ms: relative(run, run.endedAt),
+      response_bytes: run.bytes,
+      response_packet_count: run.reads,
+      media_fragment_count: run.scanner.fragments,
+      video_frames_presented: run.presentedFrames ?? null,
+      dropped_video_frames: quality?.droppedVideoFrames ?? null,
+      expected_first_display_ms: relative(run, run.expectedDisplayAt),
+      source_buffer_mime: run.codec?.mime ?? null,
+      source_buffer_codec_from: run.codec?.origin ?? null,
+      playback_mode: run.manualAt === undefined ? "auto" : "manual",
+      autoplay_blocked: Boolean(run.autoplayBlocked),
+      muted_at_first_frame: run.mutedAtFirstFrame ?? null,
+      visibility_changes: run.visibilityChanges,
+      page_visible_at_stop: run.visibleAtStop,
+      browser_error: run.error ?? null,
+    };
+  }
+
+  function showDetails(run, snapshot = metrics(run, "in_progress")) {
+    $("details").textContent = JSON.stringify({client: snapshot, server: run.serverMetrics ?? null}, null, 2);
+  }
+
+  async function readServerMetrics(run) {
+    try {
+      const response = await fetch(`/turn/${run.id}/metrics`, {
+        cache: "no-store", signal: AbortSignal.timeout?.(3500),
+      });
+      if (response.ok) run.serverMetrics = await response.json();
+    } catch {
+      // The local timings are still available when this auxiliary request fails.
+    }
+  }
+
+  async function saveMetrics(run, snapshot) {
+    try {
+      const response = await fetch(`/turn/${run.id}/client-metrics`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(snapshot),
+        cache: "no-store",
+        signal: AbortSignal.timeout?.(3500),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function firstFrame(run, now, method, frameInfo) {
+    if (run.firstFrameAt !== undefined || active !== run || run.finished) return;
+    run.firstFrameAt = now;
+    run.frameMethod = method;
+    run.mutedAtFirstFrame = video.muted;
+    run.expectedDisplayAt = frameInfo?.expectedDisplayTime;
+    setStatus(run.manualAt === undefined ? "已显示首帧，正在播放。" : "手动播放已显示首帧。");
+    showTimings(run);
+  }
+
+  function watchFrames(run) {
+    if (typeof video.requestVideoFrameCallback === "function") {
+      const observe = (time, info) => {
+        if (active !== run || run.finished) return;
+        run.presentedFrames = info.presentedFrames;
+        firstFrame(run, time, "requestVideoFrameCallback", info);
+        run.videoCallback = video.requestVideoFrameCallback(observe);
+      };
+      run.videoCallback = video.requestVideoFrameCallback(observe);
+    } else {
+      const observe = (time) => {
+        if (active !== run || run.finished) return;
+        const quality = video.getVideoPlaybackQuality?.();
+        if (!video.paused && video.readyState >= 2 &&
+            (video.currentTime > 0 || quality?.totalVideoFrames > 0)) {
+          firstFrame(run, time, "playback_estimate", null);
+          return;
+        }
+        run.animationCallback = requestAnimationFrame(observe);
+      };
+      run.animationCallback = requestAnimationFrame(observe);
+    }
+  }
+
+  function requestPlayback(run, isManual) {
+    if (isManual) run.manualAt ??= performance.now();
+    void video.play().catch((error) => {
+      if (active !== run || run.finished || error.name === "AbortError") return;
+      manual.hidden = false;
+      if (isManual) {
+        setStatus(`播放未能开始（${error.name}）。请重试播放，或关闭声音再重试。`, true);
+      } else {
+        run.autoplayBlocked = true;
+        setStatus("自动播放未能开始。请点「播放视频」，该轮会标注为手动播放。", true);
+      }
+    });
+  }
+
+  manual.addEventListener("click", () => { if (active) requestPlayback(active, true); });
+  document.addEventListener("visibilitychange", () => { if (active) active.visibilityChanges++; });
+
+  function eventPromise(target, good, signal, start) {
+    return new Promise((resolve, reject) => {
+      const cleanup = () => {
+        target.removeEventListener(good, succeed);
+        target.removeEventListener("error", fail);
+        target.removeEventListener("abort", fail);
+        signal.removeEventListener("abort", aborted);
+      };
+      const succeed = () => { cleanup(); resolve(); };
+      const fail = () => { cleanup(); reject(new Error("浏览器无法解析该视频流。")); };
+      const aborted = () => { cleanup(); reject(signal.reason); };
+      target.addEventListener(good, succeed, {once: true});
+      target.addEventListener("error", fail, {once: true});
+      target.addEventListener("abort", fail, {once: true});
+      signal.addEventListener("abort", aborted, {once: true});
+      if (signal.aborted) { aborted(); return; }
+      try { start?.(); } catch (error) { cleanup(); reject(error); }
+    });
+  }
+
+  async function playStream(run, response, mediaSource, sourceOpened) {
+    const {signal} = run.controller;
+    const reader = response.body.getReader();
+    let sourceBuffer;
+    let initChunks = [];
+    let initBytes = 0;
+    try {
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) { run.networkAt = performance.now(); break; }
+        if (!value.length) continue;
+        run.firstByteAt ??= performance.now();
+        run.reads++;
+        run.bytes += value.length;
+        run.scanner.push(value);
+        showTimings(run);
+
+        let payload = value;
+        if (!sourceBuffer) {
+          initChunks.push(value);
+          initBytes += value.length;
+          if (!run.scanner.moov) {
+            if (initBytes > 1024 * 1024) throw new Error("视频初始化段缺失或超过 1 MiB。");
+            continue;
+          }
+          payload = concatenate(initChunks, initBytes);
+          initChunks = [];
+          run.codec = codecFromMoov(payload.subarray(...run.scanner.moov));
+          if (!MediaSource.isTypeSupported(run.codec.mime)) {
+            throw new Error(`此浏览器不支持返回的视频编码（${run.codec.mime}）。请尝试 Chrome 或 Edge。`);
+          }
+          await sourceOpened;
+          sourceBuffer = mediaSource.addSourceBuffer(run.codec.mime);
+        }
+        await eventPromise(sourceBuffer, "updateend", signal, () => {
+          run.firstAppendAt ??= performance.now();
+          sourceBuffer.appendBuffer(payload);
+        });
+      }
+      if (!sourceBuffer || !run.scanner.fragments) throw new Error("服务端返回的视频流中没有可用的 fMP4 片段。");
+      if (mediaSource.readyState === "open") mediaSource.endOfStream();
+    } finally {
+      if (run.networkAt === undefined) await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
+
+  async function finishRun(run, phase, message) {
+    if (run.finished) return;
+    run.finished = true;
+    if (phase === "error") video.pause();
+    if (run.videoCallback !== undefined) video.cancelVideoFrameCallback?.(run.videoCallback);
+    if (run.animationCallback !== undefined) cancelAnimationFrame(run.animationCallback);
+    run.events.abort();
+    manual.hidden = true;
+    cancel.hidden = true;
+    setStatus(message, phase === "error");
+    showTimings(run);
+    const snapshot = metrics(run, phase);
+    showDetails(run, snapshot);
+    if (run.accepted) {
+      await run.metricsQueue;
+      const saved = await saveMetrics(run, snapshot);
+      await readServerMetrics(run);
+      showDetails(run, snapshot);
+      if (run.serverMetrics?.phase === "error" && run.serverMetrics.error) {
+        setStatus(run.serverMetrics.error, true);
+      } else if (!saved) {
+        setStatus(`${message} 浏览器计时保留在本页，服务端保存失败。`, true);
+      }
+    } else if (run.uploadAt !== undefined) {
+      await readServerMetrics(run);
+      showDetails(run, snapshot);
+    }
+    if (active === run) active = undefined;
+    refreshControls();
+  }
+
+  function playbackEnded(run) {
+    run.endedAt ??= performance.now();
+    if (run.networkAt === undefined) return;
+    const qualifier = run.manualAt === undefined ? "" : "，本轮为手动播放";
+    void finishRun(run, "complete", `播放结束${qualifier}。`);
+  }
+
+  cancel.addEventListener("click", () => {
+    if (!active || active.finished) return;
+    const run = active;
+    video.pause();
+    run.controller.abort();
+    void finishRun(run, "cancelled", "已结束本轮，保留已测得的浏览器计时。");
+  });
+
+  async function runTurn(blob, source, stoppedAt, recordingDuration) {
+    if (active) return;
+    const id = crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4))
+      .reduce((text, value) => text + value.toString(16).padStart(8, "0"), "");
+    const run = {
+      id, source, stoppedAt, recordingDuration,
+      contentType: blob.type, audioBytes: blob.size,
+      controller: new AbortController(), events: new AbortController(),
+      scanner: new FragmentScanner(), bytes: 0, reads: 0,
+      visibilityChanges: 0, visibleAtStop: document.visibilityState === "visible",
+      metricsQueue: Promise.resolve(),
+    };
+    active = run;
+    refreshControls();
+    showTimings(run);
+    showDetails(run);
+    setStatus("正在发送音频，等待首帧。");
+    try {
+      if (!window.MediaSource) throw new Error("浏览器不支持流式 MP4 播放。请尝试 Chrome 或 Edge。");
+      const mediaSource = new MediaSource();
+      const opened = eventPromise(mediaSource, "sourceopen", run.controller.signal);
+      // The fetch may fail before the media source ever opens.
+      void opened.catch(() => {});
+      video.pause();
+      if (videoURL) URL.revokeObjectURL(videoURL);
+      videoURL = URL.createObjectURL(mediaSource);
+      video.src = videoURL;
+      const listen = {signal: run.events.signal};
+      video.addEventListener("loadeddata", () => { run.firstDecodedAt ??= performance.now(); }, listen);
+      video.addEventListener("play", () => {
+        if (run.autoplayBlocked) run.manualAt ??= performance.now();
+      }, listen);
+      video.addEventListener("playing", () => {
+        run.playingAt ??= performance.now();
+        manual.hidden = true;
+      }, listen);
+      video.addEventListener("ended", () => playbackEnded(run), listen);
+      video.addEventListener("error", () => {
+        if (run.finished) return;
+        const error = new Error(`视频解码失败（错误码 ${video.error?.code ?? "未知"}）。请尝试 Chrome 或 Edge。`);
+        run.error = error.message;
+        run.controller.abort(error);
+        void finishRun(run, "error", error.message);
+      }, listen);
+      watchFrames(run);
+      requestPlayback(run, false);
+
+      run.uploadAt = performance.now();
+      showTimings(run);
+      const response = await fetch("/turn", {
+        method: "POST",
+        headers: {"Content-Type": blob.type, "X-Bench-Turn-ID": id},
+        body: blob,
+        cache: "no-store",
+        signal: run.controller.signal,
+      });
+      run.headersAt = performance.now();
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error ?? `服务端返回 HTTP ${response.status}。`);
+      }
+      if (response.headers.get("X-Turn-ID") !== id) throw new Error("服务端测试编号不匹配，无法记录该轮。");
+      run.accepted = true;
+      if (!response.body || !response.headers.get("Content-Type")?.startsWith("video/mp4")) {
+        throw new Error("服务端没有返回流式 MP4。");
+      }
+      await playStream(run, response, mediaSource, opened);
+      if (run.finished) return;
+      if (run.endedAt !== undefined || video.ended) {
+        playbackEnded(run);
+      } else {
+        const snapshot = metrics(run, "network_complete");
+        showDetails(run, snapshot);
+        run.metricsQueue = saveMetrics(run, snapshot);
+        if (run.autoplayBlocked) {
+          manual.hidden = false;
+          setStatus("视频接收完成。请点「播放视频」以记录手动首帧。");
+        }
+      }
+    } catch (error) {
+      if (run.finished) return;
+      run.error = error?.message ?? "无法完成视频请求。";
+      run.controller.abort();
+      await finishRun(run, "error", run.error);
+    }
+  }
+
+  refreshControls();
+</script>

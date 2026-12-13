@@ -121,8 +121,15 @@ class ResidentAvatar:
         self.case_name = None
         self.superres = None
         self.sr_scale = 0
+        self.tiny_sr = None
         self.audio_cache = {}
         timings = Timings()
+        if getattr(args, "sr_weights", None) is not None:
+            from tiny_sr4x import TinySR4xUpscaler
+
+            with timings.stage("resident_tiny_sr4x_load", cuda=True):
+                self.tiny_sr = TinySR4xUpscaler(args.sr_weights)
+            self.sr_scale = self.tiny_sr.scale
         self.watermark = args.output / "ai-generated.png"
         with timings.stage("resident_text_condition"):
             text = T5GemmaTextEncoder(str(args.weights / "t5gemma"), device="cpu", dtype="bf16",
@@ -218,7 +225,12 @@ class ResidentAvatar:
 
     def select_sr(self, scale):
         if self.session is not None or scale not in (0, 2, 4):
-            raise ValueError("NanoVSR size must be 0, 2 or 4 on an idle worker")
+            raise ValueError("Super-resolution scale must be 0, 2 or 4 on an idle worker")
+        if self.tiny_sr is not None:
+            if scale not in (0, self.tiny_sr.scale):
+                raise ValueError("TinySR4x supports native ×4 output")
+            self.sr_scale = scale
+            return
         if scale and self.superres is None:
             from gb10_avatar_sr import AvatarSuperResolution
 
@@ -226,17 +238,20 @@ class ResidentAvatar:
             finish_cuda()
         self.sr_scale = scale
 
-    def start(self, name, mode, kernel, chunks, drop=""):
+    def supports_chunk_count(self, chunks):
+        return chunks in (8, 10, 60)
+
+    def start(self, name, mode, kernel, chunks, drop="", *, output_path=None, fragmented=False):
         if self.session is not None or not name.isascii() or not name.replace("-", "").replace("_", "").isalnum():
             raise ValueError("Expected idle worker and a simple run id")
         if mode not in ("serial", "stream", "overlap", "native") or kernel not in (
             "original", "tuned", "cpp", "cpp_kv", "cpp_fast", "cpp_turbo", "cpp_turbo_triton", "cpp_reuse",
             "cpp_tiles", "cpp_graph", "cpp_nvfp4", "cpp_nvfp4_fused", "cpp_nvfp4_keepbf16",
-        ) or chunks not in (8, 10, 60):
+        ) or not self.supports_chunk_count(chunks):
             raise ValueError("Unsupported mode, kernel, or chunk count")
         fp4 = kernel in ("cpp_nvfp4", "cpp_nvfp4_fused", "cpp_nvfp4_keepbf16")
         if self.sr_scale and mode != "native":
-            raise ValueError("NanoVSR is streamed through the native media queue")
+            raise ValueError("Super-resolution requires the native media queue")
         compress = kernel in ("cpp_tiles", "cpp_graph") or fp4
         reuse = kernel in ("cpp_turbo", "cpp_turbo_triton", "cpp_reuse") or compress
         fast = kernel == "cpp_fast" or reuse
@@ -327,16 +342,27 @@ class ResidentAvatar:
         overlay = self.watermark
         if self.sr_scale:
             out_size = tuple(axis * self.sr_scale for axis in out_size)
-            path = root / f"avatar_nanovsr_x{self.sr_scale}.mp4"
+            model_name = "tiny_sr4x" if self.tiny_sr is not None else f"nanovsr_x{self.sr_scale}"
+            path = root / f"avatar_{model_name}.mp4"
             overlay = root / "ai-generated.png"
             write_avatar_watermark(overlay, out_size[0])
-        proc = subprocess.Popen(video_command(self.ffmpeg, path, out_size,
-                                              audio=audio_path, overlay=overlay), stdin=subprocess.PIPE)
+        path = output_path or path
+        command = video_command(self.ffmpeg, path, out_size, audio=audio_path, overlay=overlay)
+        if fragmented:
+            command[command.index("-preset") + 1] = "ultrafast"
+            command[command.index("-crf") + 1] = "17"
+            command[command.index("-movflags") + 1] = "+delay_moov+default_base_moof+frag_keyframe"
+            command[-1:-1] = [
+                "-tune", "zerolatency", "-g", "12", "-keyint_min", "12", "-sc_threshold", "0",
+                "-frag_duration", "250000", "-use_editlist", "1", "-flush_packets", "1",
+                "-max_interleave_delta", "100000",
+            ]
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE)
         self.session = dict(name=name, mode=mode, kernel=kernel, start=start, cond=cond, head=head, proc=proc,
                             root=root, chunks=chunks, generated=0, frames=0, latents=[], timings=timings,
                             blocks=[], was_cached=was_cached, digest=None if self.sr_scale else hashlib.sha256(),
                             first_rgb8=None, emitted=0, rgb_emissions_s=[], output_size=out_size,
-                            sr_pending=None, sr_scale=self.sr_scale)
+                            sr_pending=None, sr_scale=self.sr_scale, output_path=path, fragmented=fragmented)
         self.session.update(dropped_layers=dropped, active_layers=len(self.model.vidu_blocks))
         if mode == "overlap":
             self.session.update(media_stream=torch.cuda.Stream(), media_worker=ThreadPoolExecutor(max_workers=1),
@@ -399,6 +425,12 @@ class ResidentAvatar:
 
     def send_superres(self, rgb, final):
         s = self.session
+        if self.tiny_sr is not None:
+            for frame in rgb.split(1):
+                with self.timed_device_stage("tiny_sr4x"):
+                    pixels = self.tiny_sr.upscale(frame)
+                self.emit(pixels)
+            return
         prior = s["sr_pending"]
         pending = torch.cat((prior, rgb)) if prior is not None else rgb
         count = len(pending) if final else len(pending) // WINDOW * WINDOW
@@ -516,8 +548,12 @@ class ResidentAvatar:
                       euler_schedule=list(reversed(self.model.timesteps)),
                       denoise_steps_per_body_chunk=len(self.model.timesteps) - 1)
         report.update(size_wh=self.args.size, padded_wh=self.resolution[::-1], output_wh=s["output_size"])
+        report.update(output=str(s["output_path"]), fragmented_mp4=s["fragmented"])
         if s["sr_scale"]:
-            report["nanovsr"] = dict(self.superres.info, output_scale=s["sr_scale"])
+            if self.tiny_sr is not None:
+                report["tiny_sr4x"] = {"precision": "FP16", "batch": 1, "output_scale": s["sr_scale"]}
+            else:
+                report["nanovsr"] = dict(self.superres.info, output_scale=s["sr_scale"])
         if self.case_name is not None:
             report["case"] = self.case_name
         if "rgb_prefix97_sha256" in s:
@@ -588,7 +624,10 @@ def main():
     p.add_argument("--gpu-engine", type=Path)
     p.add_argument("--native-tiles", type=Path)
     p.add_argument("--nano-checkpoint", type=Path, default=Path("nano_weights/nanovsr_226k.pth"))
+    p.add_argument("--sr-weights", type=Path, help="Stream native TinySR4x after LightVAE")
     args = p.parse_args()
+    if args.sr_weights is not None and not args.sr_weights.is_file():
+        p.error("--sr-weights must name a TinySR4x checkpoint")
     if not math.isfinite(args.allocator_headroom_gib) or args.allocator_headroom_gib < 0:
         p.error("--allocator-headroom-gib must be finite and nonnegative")
     if args.gpu_engine and not (args.cpp_library and args.native_tiles and args.packed_kv):
