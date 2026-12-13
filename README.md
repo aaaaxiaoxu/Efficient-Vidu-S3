@@ -1,6 +1,10 @@
 # Vidu S3 Avatar Mini · Real-Time Rust Runtime on GB10 and RTX 5090
 
-[![Project Page: Live Demo](https://img.shields.io/badge/Project%20Page-Live%20Demo-E1FD09?style=flat&logo=github&logoColor=white)](https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/) [![Hugging Face Weights](https://img.shields.io/badge/Hugging%20Face-Weights-FFD21E?style=flat&logo=huggingface&logoColor=FFD21E)](https://huggingface.co/yunfengWu/tiny-sr4x) [![ModelScope Weights](https://img.shields.io/badge/ModelScope-Weights-624AFF?style=flat)](https://www.modelscope.cn/models/WillWu111/tiny-sr4x)
+<p align="center">
+  <a href="https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/"><img src="https://img.shields.io/badge/Project%20Page-Live%20Demo-E1FD09?style=flat&amp;logo=github&amp;logoColor=white" alt="Project Page: Live Demo"></a>
+  <a href="https://huggingface.co/yunfengWu/tiny-sr4x"><img src="https://img.shields.io/badge/Hugging%20Face-Weights-FFD21E?style=flat&amp;logo=huggingface&amp;logoColor=FFD21E" alt="Hugging Face Weights"></a>
+  <a href="https://www.modelscope.cn/models/WillWu111/tiny-sr4x"><img src="https://img.shields.io/badge/ModelScope-Weights-624AFF?style=flat" alt="ModelScope Weights"></a>
+</p>
 
 Efficient Vidu S3 uses Rust scheduling, custom C++/CUDA kernels, and ×4 super-resolution to deliver real-time avatar video at **1152p on NVIDIA GB10** and **1344p on RTX 5090**. The runtime also supports backbone pruning and NVFP4 quantization.
 
