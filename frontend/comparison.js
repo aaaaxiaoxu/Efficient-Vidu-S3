@@ -66,6 +66,7 @@ const items = scenes.map((scene, i) => {
   img.alt = scene.name;
   img.draggable = false;
   poster.className = "portrait";
+  poster.dataset.title = scene.name;
   poster.tabIndex = -1;
   poster.append(img);
   poster.onclick = () => select(i);
@@ -286,6 +287,9 @@ get("captions").onclick = () => {
 function expanded(value) {
   player.classList.toggle("expanded", value);
   get("expand").setAttribute("aria-label", value ? "Exit fullscreen" : "Fullscreen");
+  document.querySelector(".masthead").inert = value;
+  document.querySelector(".heading").inert = value;
+  get("rail").inert = value;
 }
 get("expand").onclick = async () => {
   if (document.fullscreenElement) await document.exitFullscreen();
