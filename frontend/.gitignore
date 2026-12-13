@@ -1,0 +1,3 @@
+# Only gallery pairs are exceptions to the repository-wide MP4 rule.
+!/media/*-refiner.mp4
+!/media/*-general.mp4
