@@ -35,6 +35,19 @@ const transcript = get("transcript");
 const fps = 24;
 const wrap = n => (n + scenes.length) % scenes.length;
 
+function setTheme() {
+  const dark = location.hash !== "#light";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  get("theme").setAttribute("aria-label", dark ? "Light theme" : "Dark theme");
+  document.querySelector('meta[name="theme-color"]').content =
+    getComputedStyle(document.documentElement).getPropertyValue("--base").trim();
+}
+get("theme").onclick = () => {
+  location.replace(document.documentElement.dataset.theme === "dark" ? "#light" : "#dark");
+};
+window.addEventListener("hashchange", setTheme);
+setTheme();
+
 let selected = -1;
 let wantsPlay = !matchMedia("(prefers-reduced-motion: reduce)").matches && !navigator.connection?.saveData;
 let position = 0;
