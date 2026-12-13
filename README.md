@@ -10,7 +10,7 @@ This project ports the GB10 Rust scheduler, CUDA Driver runtime, and C++/CUDA op
 
 ## Real-time benchmarks
 
-All measurements use one RTX 5090 and the full 24-layer Vidu S3 Avatar Mini with W8A8 + BF16. Eligible runs have a Vidu backbone output of at least 288 pixels on the short edge and 512 on the long edge, and a measured throughput of at least **24 FPS**. Dimensions are width × height.
+All measurements use one RTX 5090 and the full 24-layer Vidu S3 Avatar Mini with W8A8 + BF16. The tables cover portrait backbone outputs of 288 × 512 or larger. The super-resolution table lists sustained benchmarks at or above **24 FPS**. Dimensions are width × height.
 
 Throughput is encoded frames divided by request wall time with the models already loaded. It includes generation, LightVAE decoding, any upscaling, and MP4 or fragmented MP4 encoding. New audio includes audio conditioning. Output playback is **24 FPS**.
 
@@ -23,7 +23,6 @@ Each cell shows the fastest measured run for that configuration and audio cache 
 | 288 × 512 | 2 | x2 | 576 × 1024 | **35.59** | **38.92** |
 | 288 × 512 | 2 | x4 | 1152 × 2048 | **33.87** | **35.69** |
 | 288 × 512 | 3 | x4 | 1152 × 2048 | **27.17** | **28.29** |
-| 512 × 288 | 3 | x4 | 2048 × 1152 | **27.03** | **28.15** |
 | 320 × 568 | 2 | x4 | 1280 × 2272 | **27.31** | **28.51** |
 
 <details>
@@ -50,12 +49,32 @@ All rows start from 288 × 512 with two denoising steps and use Real-ESRGAN Gene
 
 ### Quantized two-step output without super-resolution
 
-These runs use cached audio and include LightVAE decoding and MP4 encoding. Each row shows the fastest measured run at that resolution.
+Vidu generates portrait video at its native resolution in these tests. Throughput includes LightVAE decoding and MP4 encoding. The 5-second sweep uses cached audio after a warm-up at each size. For the larger sizes, the benchmark uses expandable CUDA allocator segments and shares packed KV scratch across selected attention layers. The model still uses W8A8 + BF16 and all 24 backbone layers.
 
-| Ours Output | Precision | Steps | Cached Audio FPS |
-| :--- | :--- | ---: | ---: |
-| 288 × 512 | W8A8 + BF16 | 2 | **42.98** |
-| 512 × 288 | W8A8 + BF16 | 2 | **43.11** |
+| Portrait output | 5 s cached audio (FPS) | 30 s new audio (FPS) | 30 s cached audio (FPS) |
+| :--- | ---: | ---: | ---: |
+| 288 × 512 | 42.60–42.98 | — | — |
+| 304 × 544 | 38.75 | — | — |
+| 320 × 568 | 34.08 | — | — |
+| 336 × 592 | 31.89 | — | — |
+| 352 × 624 | 29.61 | 26.48 | 27.60 |
+| **352 × 640** | — | **25.46** | **26.91** |
+
+**352 × 640 was the largest portrait size verified at 24 FPS on a 30-second request.** The new-audio run encoded 721 frames in 28.31 s. All 59 gaps between raw-frame writes were under 500 ms, with a maximum of 494 ms.
+
+<details>
+<summary>Higher-resolution checks</summary>
+
+| Portrait output | 5 s cached audio (FPS) | 30 s new audio (FPS) | 30 s cached audio (FPS) |
+| :--- | ---: | ---: | ---: |
+| 360 × 640 | 25.13 | 21.80 | 22.53 |
+| 368 × 656 | 24.01 | 22.00 | — |
+| 376 × 672 | 22.67 | — | — |
+| 384 × 688 | 21.77 | — | — |
+
+The 360 × 640 run pads the backbone input to 368 × 640 and crops back to the listed output size. At 368 × 656, three of the nine 5-second delivery gaps exceeded 500 ms. The 368 × 656 and higher checks share KV scratch across 16 layers. The other larger sizes share it across ten layers.
+
+</details>
 
 ## Build
 
