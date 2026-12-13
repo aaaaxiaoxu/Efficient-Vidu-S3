@@ -4,6 +4,10 @@
 
 Efficient Vidu S3 uses Rust scheduling, custom C++/CUDA kernels, and ×4 super-resolution to deliver real-time avatar video at **1152p on NVIDIA GB10** and **1344p on RTX 5090**. The runtime also supports backbone pruning and NVFP4 quantization.
 
+https://github.com/user-attachments/assets/f16d7371-a6e5-4e30-9ff9-74452db777b5
+
+*Twelve portrait clips comparing official Vidu S3 with its built-in Refiner (left) and our pipeline with General ×4 (right).*
+
 ## Contributions
 
 - **Rust scheduling and C++/CUDA kernels.** Rust keeps the inference worker resident and uses CUDA events to coordinate two streams on one GPU, with up to two chunks in flight. The compute stream denoises the next chunk while the media stream decodes the current chunk with LightVAE. In the super-resolution benchmark, the media stage also runs Real-ESRGAN and sends frames to FFmpeg for fragmented MP4 output. Rust also owns and reuses GPU memory for the attention KV cache. Custom C++/CUDA kernels handle groupwise INT8 activation quantization, fused SwiGLU and quantization, KV packing with rotary embeddings, and tiled INT8 Tensor Core matrix multiplication.
