@@ -1,6 +1,7 @@
 """GB10-only Vidu fusions and a one-frame, native 4x TinySR CUDA graph."""
 
 from collections import Counter
+from copy import deepcopy
 import ctypes as C
 from statistics import median
 
@@ -8,6 +9,8 @@ import cudnn
 import torch
 from torch import nn
 from torch.nn import functional as F
+
+from gb10_avatar_sr import AvatarSuperResolution
 
 
 class ViduOps:
@@ -140,3 +143,45 @@ class FusedBody(nn.Module):
         for i in range(0, len(self.layers) - 1, 2):
             x = self.plans[int(i != 0)](x, self.layers[i], self.layers[i + 1].weight)
         return self.layers[-1](x)
+
+
+class FusedTinySR:
+    """Capture on the engine's restore stream. Input and result live as long as the graph."""
+
+    def __init__(self, original, size, stream):
+        width, height = size
+        self.model = deepcopy(original.model)
+        self.image = torch.arange(3 * height * width, device="cuda").byte().view(1, 3, height, width)
+        reference = original.upscale(self.image)
+        handle = cudnn.create_handle()
+        try:
+            cudnn.set_stream(handle, stream.cuda_stream)
+            stream.wait_stream(torch.cuda.current_stream())
+            with torch.cuda.stream(stream):
+                self.model.body = FusedBody(self.model.body, size, handle)
+                self.plans = [p.plan for p in self.model.body.plans]
+                for _ in range(3):
+                    self._forward()
+                self.graph = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(self.graph, stream=stream):
+                    self.result = self._forward()
+                rgb, invalid = self.upscale(self.image)
+                if invalid.item() or tuple(rgb.shape) != reference.shape:
+                    raise RuntimeError("Invalid native 4x CUDA graph result")
+                delta = (rgb.cpu().float() - torch.from_numpy(reference)).abs()
+                self.mae = delta.mean().item()
+                if self.mae > 1.0:
+                    raise RuntimeError(f"TinySR graph disagrees with eager inference: {self.mae:.4f}/255")
+        finally:
+            # Replays launch the captured kernels, not the cuDNN host-side plan builder.
+            stream.synchronize()
+            cudnn.destroy_handle(handle)
+
+    def _forward(self):
+        x = self.image.to(dtype=torch.half, memory_format=torch.channels_last)
+        return self.model(x.div_(255))
+
+    def upscale(self, frame):
+        self.image.copy_(frame)
+        self.graph.replay()
+        return AvatarSuperResolution.pack_rgb8(self.result, 4)
