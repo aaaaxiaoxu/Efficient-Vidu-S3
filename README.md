@@ -58,7 +58,7 @@ Throughput is encoded frames divided by request wall time with the models alread
 
 Vidu uses W8A8 + BF16 with all 24 layers. Each row reports the fastest measured run with uncached audio. These results use stock FP16 Real-ESRGAN General weights at the model's native ×4 scale.
 
-| Vidu Coarse Output | Vidu Denoising Steps | Upscale | Output | Uncached Audio FPS |
+| Vidu Coarse Output | Vidu Denoising Steps | Upscale | Output | FPS |
 | :--- | ---: | :---: | :--- | ---: |
 | 288 × 512 | 2 | ×4 | 1152 × 2048 | **33.87** |
 | 288 × 512 | 3 | ×4 | 1152 × 2048 | **27.17** |
