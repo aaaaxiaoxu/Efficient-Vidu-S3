@@ -1,0 +1,286 @@
+"use strict";
+
+const scenes = [
+  { id: "lanterns", name: "Lantern light", frames: 193, lang: "zh", speech: "灯笼亮了。今晚大家都来，我们一边喝茶，一边听戏，慢慢聊到夜深。" },
+  { id: "sunroom", name: "Afternoon sun", frames: 145, lang: "zh", speech: "下午的阳光刚好照进来，我把窗户打开了，屋里一下子舒服多了。" },
+  { id: "vinyl", name: "Record collection", frames: 157, lang: "en", speech: "I found this old record yesterday. The second track sounds even better than I remembered." },
+  { id: "cafe", name: "Morning café", frames: 97, lang: "en", speech: "The café is quiet this morning. I saved you a seat by the window." },
+  { id: "rain", name: "After the rain", frames: 133, lang: "zh", speech: "雨刚停，路灯映在水里。我们沿着这条街慢慢走吧。" },
+  { id: "atrium", name: "Golden hour", frames: 121, lang: "en", speech: "Look at the light on the wall. That's my favorite part of this room." },
+  { id: "studio", name: "Studio", frames: 85, lang: "en", speech: "Give the idea a day. The details can wait." }
+];
+
+const get = id => document.getElementById(id);
+const player = get("player");
+const lead = get("general");
+const other = get("refiner");
+const videos = [lead, other];
+const wipe = get("wipe");
+const seek = get("seek");
+const weights = get("weights");
+const busy = player.querySelector(".buffer");
+const captions = get("subtitles");
+const fps = 24;
+const wrap = n => (n + scenes.length) % scenes.length;
+
+let selected = -1;
+let wantsPlay = !matchMedia("(prefers-reduced-motion: reduce)").matches && !navigator.connection?.saveData;
+let position = 0;
+let length = 0;
+let generation = 0;
+let animation = 0;
+let loadingTimer = 0;
+let scrubbing = false;
+let onScreen = true;
+
+const items = scenes.map((scene, i) => {
+  const poster = document.createElement("button");
+  const img = new Image();
+  img.src = "./media/" + scene.id + "-general.jpg";
+  img.alt = scene.name;
+  img.draggable = false;
+  poster.className = "portrait";
+  poster.tabIndex = -1;
+  poster.append(img);
+  poster.onclick = () => select(i);
+  get("rail").append(poster);
+
+  const dot = document.createElement("button");
+  dot.setAttribute("aria-label", scene.name);
+  dot.onclick = () => select(i);
+  get("steps").append(dot);
+  return { poster, dot };
+});
+
+function setSplit() {
+  player.style.setProperty("--split", wipe.value + "%");
+  const left = Math.round(wipe.valueAsNumber);
+  wipe.setAttribute("aria-valuetext", left + "% official, " + (100 - left) + "% efficient");
+}
+wipe.oninput = setSplit;
+setSplit();
+
+function timeLabel(seconds) {
+  return "0:" + String(Math.floor(seconds)).padStart(2, "0");
+}
+
+function displayTime(seconds) {
+  position = Math.min(seconds, length);
+  seek.value = position;
+  seek.style.setProperty("--played", (100 * position / length) + "%");
+  const value = timeLabel(position);
+  if (get("elapsed").textContent !== value) {
+    get("elapsed").textContent = value;
+    seek.setAttribute("aria-valuetext", value + " of " + timeLabel(length));
+  }
+}
+
+function align() {
+  for (const v of videos) {
+    if (v.readyState && Math.abs(v.currentTime - position) > .008) v.currentTime = position;
+  }
+}
+
+function showBuffer(wait) {
+  if (!wait) {
+    clearTimeout(loadingTimer);
+    loadingTimer = 0;
+    busy.hidden = true;
+  } else if (!loadingTimer) {
+    loadingTimer = setTimeout(() => { busy.hidden = false; }, 450);
+  }
+}
+
+function stop() {
+  generation++;
+  cancelAnimationFrame(animation);
+  videos.forEach(v => v.pause());
+  other.playbackRate = 1;
+  showBuffer(false);
+}
+
+function fail() {
+  wantsPlay = false;
+  update();
+  get("retry").hidden = false;
+}
+
+function playPair() {
+  const current = generation;
+  Promise.all(videos.map(v => v.play())).catch(error => {
+    if (current !== generation || error.name === "AbortError") return;
+    if (error.name === "NotAllowedError") {
+      wantsPlay = false;
+      update();
+    } else {
+      fail();
+    }
+  });
+}
+
+// General is the only audible track and the master clock. Never advance a
+// comparison with just one side buffered; restart both at the same timestamp.
+function tick() {
+  if (lead.ended) {
+    stop();
+    displayTime(0);
+    align();
+    playPair();
+  } else if (videos.some(v => v.readyState < 3 && !v.ended)) {
+    for (const v of videos) {
+      if (v.readyState >= 3 && !v.paused) v.pause();
+    }
+    showBuffer(true);
+  } else {
+    showBuffer(false);
+    if (lead.paused || (other.paused && !other.ended)) playPair();
+    displayTime(lead.currentTime);
+    // An audio device taking over as master clock can briefly shift playback
+    // by a frame. Smooth that difference instead of repeatedly seeking.
+    const delta = position - other.currentTime;
+    if (Math.abs(delta) > .12 && !other.seeking) {
+      other.currentTime = position;
+    } else {
+      const rate = Math.abs(delta) < .009 ? 1 : delta > 0 ? 1.07 : .93;
+      if (other.playbackRate !== rate) other.playbackRate = rate;
+    }
+  }
+  animation = requestAnimationFrame(tick);
+}
+
+function update() {
+  stop();
+  player.classList.toggle("playing", wantsPlay);
+  get("play").setAttribute("aria-label", wantsPlay ? "Pause" : "Play");
+  if (!wantsPlay || scrubbing || document.hidden || !onScreen) return;
+  if (position >= length - .02) displayTime(0);
+  for (const v of videos) v.preload = "auto";
+  align();
+  playPair();
+  animation = requestAnimationFrame(tick);
+}
+
+function select(i, retry = false) {
+  if (i === selected && !retry) return;
+  stop();
+  selected = i;
+  const scene = scenes[i];
+  length = scene.frames / fps;
+  seek.max = length;
+  seek.setAttribute("aria-valuetext", "0:00 of " + timeLabel(length));
+  get("duration").textContent = timeLabel(length);
+  get("retry").hidden = true;
+  get("transcript").textContent = scene.speech;
+  get("transcript").lang = scene.lang;
+  get("number").textContent = String(i + 1).padStart(2, "0") + " / " + String(scenes.length).padStart(2, "0");
+  get("current").textContent = scene.name;
+  get("language").textContent = scene.lang === "zh" ? "Mandarin" : "English";
+  player.setAttribute("aria-label", scene.name + " comparison");
+  displayTime(0);
+
+  const half = Math.floor(scenes.length / 2);
+  items.forEach(({poster, dot}, index) => {
+    const offset = wrap(index - i + half) - half;
+    // A portrait wrapping across the ends of the reel must not cross the player.
+    const jump = Math.abs(+poster.dataset.pos - offset) > half;
+    poster.style.transition = jump ? "none" : "";
+    poster.dataset.pos = offset;
+    poster.disabled = index === i;
+    dot.setAttribute("aria-pressed", index === i);
+  });
+
+  for (const v of videos) {
+    const path = "./media/" + scene.id + "-" + v.id;
+    v.poster = path + ".jpg";
+    v.preload = wantsPlay ? "auto" : "none";
+    v.src = path + ".mp4";
+    v.load();
+  }
+  update();
+}
+
+get("prev").onclick = () => select(wrap(selected - 1));
+get("next").onclick = () => select(wrap(selected + 1));
+let swipeStart;
+get("rail").addEventListener("touchstart", e => { swipeStart = e.touches[0]; }, { passive: true });
+get("rail").addEventListener("touchend", e => {
+  const touch = e.changedTouches[0];
+  const dx = touch.clientX - swipeStart.clientX;
+  if (Math.abs(dx) > 38 && Math.abs(dx) > Math.abs(touch.clientY - swipeStart.clientY)) {
+    select(wrap(selected + (dx < 0 ? 1 : -1)));
+  }
+});
+get("retry").onclick = () => { wantsPlay = true; select(selected, true); };
+get("play").onclick = () => {
+  wantsPlay = !wantsPlay;
+  if (!get("retry").hidden) select(selected, true);
+  else update();
+  if (!wantsPlay) align();
+};
+
+seek.onpointerdown = event => {
+  seek.setPointerCapture(event.pointerId);
+  scrubbing = true;
+  stop();
+};
+seek.oninput = () => {
+  displayTime(seek.valueAsNumber);
+  for (const v of videos) v.preload = "auto";
+  align();
+};
+seek.onlostpointercapture = () => { scrubbing = false; update(); };
+
+for (const v of videos) {
+  v.onloadedmetadata = align;
+  v.onerror = () => { if (v.error) fail(); };
+}
+
+get("sound").onclick = () => {
+  lead.muted = !lead.muted;
+  player.classList.toggle("audible", !lead.muted);
+  get("sound").setAttribute("aria-label", lead.muted ? "Unmute" : "Mute");
+};
+get("captions").onclick = () => {
+  captions.hidden = !captions.hidden;
+  get("captions").setAttribute("aria-pressed", !captions.hidden);
+};
+
+function expanded(value) {
+  player.classList.toggle("expanded", value);
+  get("expand").setAttribute("aria-label", value ? "Exit fullscreen" : "Fullscreen");
+}
+get("expand").onclick = async () => {
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else if (player.classList.contains("expanded")) expanded(false);
+  else if (document.fullscreenEnabled) {
+    try { await player.requestFullscreen(); } catch { expanded(true); }
+  } else expanded(true);
+};
+document.addEventListener("fullscreenchange", () => expanded(document.fullscreenElement === player));
+
+document.addEventListener("click", event => {
+  if (!weights.contains(event.target)) weights.open = false;
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    if (weights.open) weights.querySelector("summary").focus();
+    weights.open = false;
+    if (!document.fullscreenElement) expanded(false);
+  }
+  if (event.target.tagName === "INPUT" || event.altKey || event.metaKey || event.ctrlKey) return;
+  if (event.key === "ArrowLeft") get("prev").click();
+  if (event.key === "ArrowRight") get("next").click();
+  if (event.code === "Space" && event.target === document.body) {
+    event.preventDefault();
+    get("play").click();
+  }
+});
+
+document.addEventListener("visibilitychange", update);
+new IntersectionObserver(([entry]) => {
+  if (onScreen !== entry.isIntersecting) {
+    onScreen = entry.isIntersecting;
+    update();
+  }
+}).observe(player);
+select(0);
