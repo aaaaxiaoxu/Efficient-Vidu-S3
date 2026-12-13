@@ -1,0 +1,198 @@
+//! In-process GB10 GPU runtime. Torch implements model operators, not queue ownership.
+use std::collections::HashMap;
+use std::ffi::c_int;
+use std::sync::{atomic::{AtomicU64, Ordering}, mpsc, Mutex};
+use std::thread;
+
+type Handle = usize;
+type Status = c_int;
+type Chunk = extern "C" fn(usize) -> Status;
+type Gemm = extern "C" fn(usize, usize, usize, usize, usize, i32, i32, i32, i32, i32, Handle) -> Status;
+const DEPTH: usize = 2;
+
+#[link(name = "cuda")]
+extern "C" {
+    fn cuCtxGetCurrent(context: *mut Handle) -> Status;
+    fn cuCtxPushCurrent_v2(context: Handle) -> Status;
+    fn cuCtxPopCurrent_v2(context: *mut Handle) -> Status;
+    fn cuStreamCreate(stream: *mut Handle, flags: u32) -> Status;
+    fn cuStreamDestroy_v2(stream: Handle) -> Status;
+    fn cuStreamSynchronize(stream: Handle) -> Status;
+    fn cuStreamWaitEvent(stream: Handle, event: Handle, flags: u32) -> Status;
+    fn cuEventCreate(event: *mut Handle, flags: u32) -> Status;
+    fn cuEventDestroy_v2(event: Handle) -> Status;
+    fn cuEventRecord(event: Handle, stream: Handle) -> Status;
+    fn cuEventElapsedTime(ms: *mut f32, start: Handle, end: Handle) -> Status;
+    fn cuGraphLaunch(graph: Handle, stream: Handle) -> Status;
+    fn cuMemAlloc_v2(address: *mut u64, bytes: usize) -> Status;
+    fn cuMemFree_v2(address: u64) -> Status;
+}
+
+#[derive(Default)]
+struct Arena {
+    slots: HashMap<u64, (usize, u64)>,
+    hits: u64,
+    allocs: u64,
+}
+
+#[derive(Default)]
+pub struct Engine {
+    context: Handle,
+    streams: [Handle; 2],
+    timeline: [[Handle; 2]; DEPTH],
+    arena: Mutex<Arena>,
+    g64: AtomicU64,
+    g128: AtomicU64,
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        unsafe {
+            for s in self.streams.into_iter().filter(|s| *s != 0) {
+                cuStreamSynchronize(s);
+            }
+            for &(_, p) in self.arena.get_mut().unwrap().slots.values() {
+                cuMemFree_v2(p);
+            }
+            for e in self.timeline.into_iter().flatten().filter(|e| *e != 0) {
+                cuEventDestroy_v2(e);
+            }
+            for s in self.streams.into_iter().filter(|s| *s != 0) {
+                cuStreamDestroy_v2(s);
+            }
+        }
+    }
+}
+
+fn check(code: Status) -> Result<(), Status> {
+    if code == 0 { Ok(()) } else { Err(code) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn gb10_engine_open(result: *mut *mut Engine) -> Status {
+    let mut r = Box::<Engine>::default();
+    let open = (|| {
+        check(cuCtxGetCurrent(&mut r.context))?;
+        if r.context == 0 { return Err(201); }
+        for s in &mut r.streams { check(cuStreamCreate(s, 1))?; }
+        for t in &mut r.timeline {
+            for event in t { check(cuEventCreate(event, 0))?; }
+        }
+        Ok(())
+    })();
+    match open {
+        Ok(()) => { *result = Box::into_raw(r); 0 }
+        Err(code) => code,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn gb10_engine_close(r: *mut Engine) { drop(Box::from_raw(r)); }
+
+#[no_mangle]
+pub extern "C" fn gb10_engine_stream(r: &Engine, lane: usize) -> Handle { r.streams[lane] }
+
+#[no_mangle]
+pub unsafe extern "C" fn gb10_engine_graph_launch(r: &Engine, graph: Handle) -> Status {
+    cuGraphLaunch(graph, r.streams[0])
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn gb10_engine_kv(r: &Engine, slot: u64, size: usize, result: *mut u64) -> Status {
+    let mut arena = r.arena.lock().unwrap();
+    if let Some((cap, p)) = arena.slots.get(&slot).copied() {
+        if cap >= size {
+            *result = p;
+            arena.hits += 1;
+            return 0;
+        }
+    }
+    let mut p = 0;
+    let size = size.next_multiple_of(4 * 1024 * 1024);
+    let status = cuMemAlloc_v2(&mut p, size);
+    if status != 0 { return status; }
+    if let Some((_, old)) = arena.slots.insert(slot, (size, p)) {
+        // Scratch K/V never leaves the compute stream and the new packing replaces it.
+        let status = cuStreamSynchronize(r.streams[0]);
+        if status != 0 { return status; }
+        let status = cuMemFree_v2(old);
+        if status != 0 { return status; }
+    }
+    *result = p;
+    arena.allocs += 1;
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn gb10_engine_gemm(
+    r: &Engine, launch: Gemm, a: usize, sa: usize, b: usize, sb: usize, out: usize,
+    m: i32, n: i32, k: i32, group: i32, variant: i32,
+) -> Status {
+    let code = launch(a, sa, b, sb, out, m, n, k, group, variant, r.streams[0]);
+    if code == 0 {
+        (if group == 64 { &r.g64 } else { &r.g128 }).fetch_add(1, Ordering::Relaxed);
+    }
+    code
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn gb10_engine_stats(r: &Engine, out: *mut [u64; 5]) {
+    let a = r.arena.lock().unwrap();
+    *out = [a.allocs, a.hits, a.slots.values().map(|s| s.0 as u64).sum(),
+            r.g64.load(Ordering::Relaxed), r.g128.load(Ordering::Relaxed)];
+}
+
+fn run(r: &Engine, count: usize, calculate: Chunk, decode: Chunk) -> Result<f32, Status> {
+    thread::scope(|scope| {
+        let (sender, work) = mpsc::sync_channel::<usize>(DEPTH);
+        let (done, results) = mpsc::channel::<(usize, Status)>();
+        scope.spawn(move || unsafe {
+            let attach = cuCtxPushCurrent_v2(r.context);
+            for seq in work {
+                let slot = seq % DEPTH;
+                let code = if attach == 0 {
+                    let wait = cuStreamWaitEvent(r.streams[1], r.timeline[slot][1], 0);
+                    if wait == 0 { decode(seq) } else { wait }
+                } else { attach };
+                if done.send((seq, code)).is_err() || code != 0 { break; }
+            }
+            if attach == 0 { cuCtxPopCurrent_v2(&mut 0); }
+        });
+        let mut elapsed = 0.0;
+        let mut retire = |seq: usize| -> Result<(), Status> {
+            let (reported, code) = results.recv().map_err(|_| -2)?;
+            check(code)?;
+            if reported != seq { return Err(-3); }
+            let [start, end] = r.timeline[seq % DEPTH];
+            let mut ms = 0.0;
+            unsafe { check(cuEventElapsedTime(&mut ms, start, end))?; }
+            elapsed += ms;
+            Ok(())
+        };
+        unsafe {
+            for seq in 0..count {
+                if seq >= DEPTH { retire(seq - DEPTH)?; }
+                let [start, end] = r.timeline[seq % DEPTH];
+                check(cuEventRecord(start, r.streams[0]))?;
+                check(calculate(seq))?;
+                check(cuEventRecord(end, r.streams[0]))?;
+                sender.send(seq).map_err(|_| -2)?;
+            }
+            drop(sender);
+            for seq in count.saturating_sub(DEPTH)..count { retire(seq)?; }
+        }
+        Ok(elapsed)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn gb10_engine_run(
+    r: &Engine, count: usize, calculate: Chunk, decode: Chunk, ms: *mut f32,
+) -> Status {
+    let work = run(r, count, calculate, decode);
+    let tails = r.streams.map(|s| cuStreamSynchronize(s));
+    match work {
+        Ok(time) => { *ms = time; tails.into_iter().find(|s| *s != 0).unwrap_or(0) }
+        Err(code) => code,
+    }
+}

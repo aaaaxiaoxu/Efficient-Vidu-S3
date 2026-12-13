@@ -1,0 +1,13 @@
+# Install torch==2.8.0 for CUDA 12.8 before installing these packages.
+triton==3.4.0
+transformers==4.57.6
+huggingface-hub>=0.34,<1
+numpy>=2.2,<3
+opencv-python-headless>=4.11,<6
+pillow>=10,<14
+safetensors>=0.4.3,<1
+einops>=0.8,<1
+pyyaml>=6,<7
+soundfile>=0.12,<1
+imageio-ffmpeg>=0.6,<1
+av>=16.1,<19

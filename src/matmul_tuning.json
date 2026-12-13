@@ -1,0 +1,282 @@
+[
+  {
+    "shape_m_n_k_group": [
+      1440,
+      21760,
+      4096,
+      128
+    ],
+    "calls": 48,
+    "baseline_ms": 2.2904319763183594,
+    "candidates": [
+      {
+        "tile": [
+          32,
+          64,
+          4,
+          2
+        ],
+        "ms": 3.650559902191162,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          32,
+          128,
+          4,
+          2
+        ],
+        "ms": 3.696352005004883,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          64,
+          128,
+          4,
+          3
+        ],
+        "ms": 2.471967935562134,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          64,
+          256,
+          8,
+          2
+        ],
+        "ms": 2.74399995803833,
+        "bitwise_equal": true
+      }
+    ],
+    "selected": null
+  },
+  {
+    "shape_m_n_k_group": [
+      1440,
+      12288,
+      4096,
+      64
+    ],
+    "calls": 48,
+    "baseline_ms": 2.2203519344329834,
+    "candidates": [
+      {
+        "tile": [
+          32,
+          64,
+          4,
+          2
+        ],
+        "ms": 3.103679895401001,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          32,
+          128,
+          4,
+          2
+        ],
+        "ms": 2.3883519172668457,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          64,
+          128,
+          4,
+          3
+        ],
+        "ms": 1.5720319747924805,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          64,
+          256,
+          8,
+          2
+        ],
+        "ms": 1.920672059059143,
+        "bitwise_equal": true
+      }
+    ],
+    "selected": [
+      64,
+      128,
+      4,
+      3
+    ]
+  },
+  {
+    "shape_m_n_k_group": [
+      1440,
+      4096,
+      10880,
+      64
+    ],
+    "calls": 48,
+    "baseline_ms": 1.755776047706604,
+    "candidates": [
+      {
+        "tile": [
+          32,
+          64,
+          4,
+          2
+        ],
+        "ms": 3.0099520683288574,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          32,
+          128,
+          4,
+          2
+        ],
+        "ms": 2.41923189163208,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          64,
+          128,
+          4,
+          3
+        ],
+        "ms": 1.5083839893341064,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          64,
+          256,
+          8,
+          2
+        ],
+        "ms": 2.3849918842315674,
+        "bitwise_equal": true
+      }
+    ],
+    "selected": [
+      64,
+      128,
+      4,
+      3
+    ]
+  },
+  {
+    "shape_m_n_k_group": [
+      1440,
+      4096,
+      4096,
+      64
+    ],
+    "calls": 48,
+    "baseline_ms": 0.5694400072097778,
+    "candidates": [
+      {
+        "tile": [
+          32,
+          64,
+          4,
+          2
+        ],
+        "ms": 1.0422719717025757,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          32,
+          128,
+          4,
+          2
+        ],
+        "ms": 0.7981759905815125,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          64,
+          128,
+          4,
+          3
+        ],
+        "ms": 0.5134080052375793,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          64,
+          256,
+          8,
+          2
+        ],
+        "ms": 0.6856319904327393,
+        "bitwise_equal": true
+      }
+    ],
+    "selected": [
+      64,
+      128,
+      4,
+      3
+    ]
+  },
+  {
+    "shape_m_n_k_group": [
+      105,
+      21760,
+      4096,
+      128
+    ],
+    "calls": 23,
+    "baseline_ms": 0.48796799778938293,
+    "candidates": [
+      {
+        "tile": [
+          32,
+          64,
+          4,
+          2
+        ],
+        "ms": 0.4784640073776245,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          32,
+          128,
+          4,
+          2
+        ],
+        "ms": 0.4652799963951111,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          64,
+          128,
+          4,
+          3
+        ],
+        "ms": 0.46672001481056213,
+        "bitwise_equal": true
+      },
+      {
+        "tile": [
+          64,
+          256,
+          8,
+          2
+        ],
+        "ms": 0.47513601183891296,
+        "bitwise_equal": true
+      }
+    ],
+    "selected": null
+  }
+]
