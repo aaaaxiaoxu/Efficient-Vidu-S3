@@ -2,7 +2,9 @@
 
 from collections import Counter, deque
 import hashlib
+from time import perf_counter
 
+import numpy as np
 import torch
 
 from run_avatar_gb10 import BODY_AUDIO_TOKENS, CHUNK_SAMPLES, FPS, HEAD_AUDIO_TOKENS, HEAD_SAMPLES
@@ -103,3 +105,87 @@ class FrameQueue:
             rgb = torch.cat(self.inputs[i:i + 32]).permute(0, 2, 3, 1).contiguous()
             digest.update(memoryview(rgb.cpu().numpy()))
         return digest.hexdigest()
+
+
+def generate(w, features, ops, variant, sr, *, export=False):
+    """Time prefill through final host RGB8, excluding audio preparation and encoding."""
+    prefill, blocks = features
+    chunks = len(blocks)
+    count = 1 + 12 * chunks
+    w.configure_request(variant, "native", "cpp_nvfp4_keepbf16", chunks)
+    w.model.reset()
+    w.vae.streaming_decode_finish()
+    queue = FrameQueue(w, variant, sr, count, export)
+    engine = w.engine
+    latents, groups = {}, {}
+
+    def infer(condition, **kw):
+        dac, speech = condition
+        return w.model.infer(w.request(audio_ref=dac, speech_cond=speech, seed=42,
+                                       resolution=w.resolution, **kw)).video_latent[0]
+
+    def calculate(seq):
+        with torch.cuda.stream(engine.compute):
+            latents[seq] = infer(blocks[seq])
+
+    def decode_group(group):
+        seq, part = divmod(group, 3)
+        z = latents[seq]
+        with torch.cuda.stream(engine.media):
+            if part == 0:
+                z.record_stream(engine.media)
+            rgb = queue.decode(z[:, part:part + 1])
+            if len(rgb) != 4:
+                raise RuntimeError("Expected four frames per body latent")
+            groups[group] = rgb
+        if part == 2:
+            del latents[seq]
+
+    def submit_frame(index, credits):
+        group, part = divmod(index - 1, 4)
+        rgb = groups[group]
+        with torch.cuda.stream(engine.restore):
+            if part == 0:
+                rgb.record_stream(engine.restore)
+            queue.submit(rgb[part:part + 1], credits)
+        if part == 3:
+            del groups[group]
+
+    start = torch.cuda.Event(enable_timing=True)
+    torch.cuda.synchronize()
+    ops.calls.clear()
+    w.kv.norm_scale = ops.norm_scale
+    w.fp4.gate_pack = ops.gate_pack
+    try:
+        t0 = perf_counter()
+        with torch.cuda.stream(engine.compute):
+            start.record()
+            head = infer(prefill, prompt=w.hidden, prompt_mask=w.mask,
+                         cond_video_latent=w.portrait, mode="prefill")
+        with torch.cuda.stream(engine.media):
+            engine.media.wait_stream(engine.compute)
+            head.record_stream(engine.media)
+            rgb = queue.decode(head)
+            if len(rgb) != 1:
+                raise RuntimeError("Expected one portrait head frame")
+        with torch.cuda.stream(engine.restore):
+            engine.restore.wait_stream(engine.media)
+            rgb.record_stream(engine.restore)
+            queue.submit(rgb, 2)
+        # Lead only sets queue credits; there is no playout delay or rate limiter.
+        engine.run(chunks, calculate, decode_group, submit=submit_frame,
+                   lead_s=t0 + 1.0 - perf_counter())
+        torch.cuda.synchronize()
+        elapsed = perf_counter() - t0
+    finally:
+        w.kv.norm_scale = w.fp4.gate_pack = None
+        w.model.reset()
+        w.vae.streaming_decode_finish()
+
+    digest = queue.validate()
+    ready = np.array([start.elapsed_time(e) for e in queue.ready]) / 1000
+    result = dict(frames=count, seconds=elapsed, fps=count / elapsed, lr_sha256=digest,
+                  first_rgb_s=float(ready[0]), ready_s=ready.tolist(), credits=dict(queue.credits),
+                  min_preroll_s=float(max(ready - np.arange(count) / FPS)),
+                  nvfp4=w.fp4.report(), fusions=dict(ops.calls))
+    return result, queue
