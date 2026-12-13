@@ -7,6 +7,7 @@ import torch
 
 
 _CHUNK = C.CFUNCTYPE(C.c_int, C.c_size_t)
+_FRAME = C.CFUNCTYPE(C.c_int, C.c_size_t, C.c_size_t)
 
 
 def _check(status):
@@ -42,6 +43,11 @@ class GpuEngine:
         _check(self._open(C.byref(self.engine)))
         self.compute = torch.cuda.ExternalStream(self._stream(self.engine, 0), device=0)
         self.media = torch.cuda.ExternalStream(self._stream(self.engine, 1), device=0)
+        self._frames = getattr(self.lib, "gb10_engine_run_frames", None)
+        if self._frames is not None:
+            self._frames.argtypes = [v, z, _CHUNK, _CHUNK, _FRAME, z, C.c_double, i, C.POINTER(C.c_float)]
+            self._frames.restype = i
+            self.restore = torch.cuda.ExternalStream(self._stream(self.engine, 2), device=0)
 
     def close(self):
         self._close(self.engine)
@@ -85,15 +91,15 @@ class GpuEngine:
         self._stats(self.engine, C.byref(data))
         return list(data)
 
-    def run(self, count, calculate, decode):
+    def run(self, count, calculate, decode, *, submit=None, lead_s=0.0):
         errors = []
 
-        def bridge(op):
-            @_CHUNK
-            def execute(seq):
+        def bridge(op, callback=_CHUNK):
+            @callback
+            def execute(*args):
                 try:
                     with torch.inference_mode():
-                        op(seq)
+                        op(*args)
                     return 0
                 except BaseException as exc:
                     errors.append(exc)
@@ -101,7 +107,14 @@ class GpuEngine:
             return execute
 
         elapsed = C.c_float()
-        status = self._run(self.engine, count, bridge(calculate), bridge(decode), C.byref(elapsed))
+        if submit is None:
+            status = self._run(self.engine, count, bridge(calculate), bridge(decode), C.byref(elapsed))
+        else:
+            if self._frames is None:
+                raise RuntimeError("Missing frame queue. Rebuild with scripts/build.sh --gb10")
+            # Six slots, with adaptive credits. Match the GB10 frame scheduler ABI.
+            status = self._frames(self.engine, count, bridge(calculate), bridge(decode),
+                                  bridge(submit, _FRAME), 6, lead_s, 1, C.byref(elapsed))
         if errors:
             raise errors[0]
         _check(status)
