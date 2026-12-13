@@ -47,14 +47,17 @@ class NVFP4Linear(nn.Module):
             rows = F.pad(rows, (0, self.k_pad))
         alpha = global_multiplier(rows)
         data, scales = self.ops.scaled_fp4_quant(rows, alpha)
+        return self.packed_forward(data, scales, alpha, x.shape[:-1], x.dtype)
+
+    def packed_forward(self, data, scales, alpha, leading, dtype):
         out = self.ops.cutlass_scaled_fp4_mm(
             data, self.packed, scales, self.scales,
             self.weight_inverse / alpha, torch.bfloat16,
-        )[:, :self.out_features].to(x.dtype)
+        )[:, :self.out_features].to(dtype)
         self.calls[self.source_format] += 1
         self.hits += 1
         out = out if self.bias is None else out + self.bias
-        return out.reshape(*x.shape[:-1], self.out_features)
+        return out.reshape(*leading, self.out_features)
 
 
 class NVFP4Backbone:
