@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/916977dd-248f-41a1-a41b-b43dcdcda95e
 
 - **Rust scheduling and C++/CUDA kernels.** Rust keeps the inference worker resident and uses CUDA events to coordinate two streams on one GPU, with up to two chunks in flight. The compute stream denoises the next chunk while the media stream decodes the current chunk with LightVAE. In the super-resolution benchmark, the media stage also runs Real-ESRGAN and sends frames to FFmpeg for fragmented MP4 output. Rust also owns and reuses GPU memory for the attention KV cache. Custom C++/CUDA kernels handle groupwise INT8 activation quantization, fused SwiGLU and quantization, KV packing with rotary embeddings, and tiled INT8 Tensor Core matrix multiplication.
 - **Pruning and quantization.** We used relative residual RMS to shortlist backbone blocks for pruning. Skipping layers 17–19 (1-based) and using NVFP4 gave the highest resolution with stable delivery in our RTX 5090 sweep. The experimental vLLM/CUTLASS adapter packs W8A8 projection weights into NVFP4 and quantizes their activations at runtime, preserving the original BF16 projections. The GB10 benchmark ran 238 INT8 projections in NVFP4 and kept 51 in BF16. The default RTX 5090 launcher uses the validated W8A8 + BF16 configuration. [Native benchmarks](#quantized-two-step-output-without-super-resolution)
-- **Distilled ×4 video super-resolution.** Our lightweight upscaler uses FlashVSR v1.1 Base as its teacher. It turns 288 × 512 Vidu S3 portrait frames into 1152 × 2048 output and is designed for streaming avatar video.
+- **Distilled ×4 video super-resolution.** [TinySR4x](https://huggingface.co/yunfengWu/tiny-sr4x) is a framewise RGB upscaler trained from Real-ESRGAN General with FlashVSR v1.1 Full in the later distillation stage. No teacher model is needed at inference.
 
 <details>
 <summary>Backbone layer norms</summary>
@@ -115,6 +115,7 @@ Arrange the model files as shown below. You can also symlink to existing local w
 
 ```text
 weights/
+├── tiny_sr4x.safetensors
 ├── Wan2.2_VAE.pth
 ├── t5gemma/
 ├── wav2vec2/
@@ -129,6 +130,8 @@ The complete official T5Gemma directory works as downloaded. If you reuse a four
 ### tiny-sr4x
 
 Download `tiny_sr4x.safetensors` and place it in `weights/`. [Hugging Face](https://huggingface.co/yunfengWu/tiny-sr4x) · [ModelScope](https://www.modelscope.cn/models/WillWu111/tiny-sr4x)
+
+The GB10 reference uses G9450 (SHA-256 `d73e832442ff55674bd511058d83b41423cd9ce75a1e28d24aa7d7b37c3eea56`). The checkpoint is loaded strictly and run in FP16. The measured weight digest is saved in `timings.json`.
 
 ## Run
 
