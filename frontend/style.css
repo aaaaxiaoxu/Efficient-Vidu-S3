@@ -231,6 +231,7 @@ h1 em { color: var(--accent); font-style: normal; }
   text-wrap: balance;
 }
 #subtitles span { box-decoration-break: clone; -webkit-box-decoration-break: clone; background: #0e0e0ee0; padding: 2px 5px; }
+#transcript:empty { display: none; }
 
 .transport {
   position: absolute;

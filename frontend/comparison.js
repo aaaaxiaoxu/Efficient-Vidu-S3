@@ -1,11 +1,24 @@
 "use strict";
 
 const scenes = [
-  { id: "atrium", name: "Golden hour", frames: 121, lang: "en", speech: "Look at the light on the wall. That's my favorite part of this room." },
-  { id: "vinyl", name: "Record collection", frames: 157, lang: "en", speech: "I found this old record yesterday. The second track sounds even better than I remembered." },
-  { id: "studio", name: "Studio", frames: 85, lang: "en", speech: "Give the idea a day. The details can wait." },
-  { id: "lanterns", name: "Lantern light", frames: 193, lang: "zh", speech: "灯笼亮了。今晚大家都来，我们一边喝茶，一边听戏，慢慢聊到夜深。" },
-  { id: "sunroom", name: "Afternoon sun", frames: 145, lang: "zh", speech: "下午的阳光刚好照进来，我把窗户打开了，屋里一下子舒服多了。" }
+  { id: "atrium", name: "Golden hour", frames: 121, lang: "en", cues: [
+    [0, "Look at the light on the wall."], [1.68, "That's my favorite part of this room."], [4.24, ""]
+  ] },
+  { id: "vinyl", name: "Record collection", frames: 157, lang: "en", cues: [
+    [0, "I found this old record yesterday."], [2.68, "The second track"],
+    [3.76, "sounds even better than I remembered."], [6.4, ""]
+  ] },
+  { id: "studio", name: "Studio", frames: 85, lang: "en", cues: [
+    [0, "Give the idea a day."], [1.59, "The details can wait."]
+  ] },
+  { id: "lanterns", name: "Lantern light", frames: 193, lang: "zh", cues: [
+    [0, "灯笼亮了。"], [1.01, "今晚大家都来，"], [2.88, "我们一边喝茶，"],
+    [4.5, "一边听戏，"], [5.87, "慢慢聊到夜深。"], [7.9, ""]
+  ] },
+  { id: "sunroom", name: "Afternoon sun", frames: 145, lang: "zh", cues: [
+    [0, "下午的阳光刚好照进来，"], [2.13, "我把窗户打开了，"],
+    [3.75, "屋里一下子舒服多了。"], [5.75, ""]
+  ] }
 ];
 
 const get = id => document.getElementById(id);
@@ -18,6 +31,7 @@ const seek = get("seek");
 const weights = get("weights");
 const busy = player.querySelector(".buffer");
 const captions = get("subtitles");
+const transcript = get("transcript");
 const fps = 24;
 const wrap = n => (n + scenes.length) % scenes.length;
 
@@ -64,6 +78,8 @@ function timeLabel(seconds) {
 
 function displayTime(seconds) {
   position = Math.min(seconds, length);
+  const cue = scenes[selected].cues.findLast(([start]) => position >= start);
+  if (transcript.textContent !== cue[1]) transcript.textContent = cue[1];
   seek.value = position;
   seek.style.setProperty("--played", (100 * position / length) + "%");
   const value = timeLabel(position);
@@ -168,8 +184,7 @@ function select(i, retry = false) {
   seek.setAttribute("aria-valuetext", "0:00 of " + timeLabel(length));
   get("duration").textContent = timeLabel(length);
   get("retry").hidden = true;
-  get("transcript").textContent = scene.speech;
-  get("transcript").lang = scene.lang;
+  transcript.lang = scene.lang;
   get("number").textContent = String(i + 1).padStart(2, "0") + " / " + String(scenes.length).padStart(2, "0");
   get("current").textContent = scene.name;
   get("language").textContent = scene.lang === "zh" ? "Mandarin" : "English";
