@@ -1,10 +1,10 @@
-# Vidu S3 Avatar Mini · RTX 5090 Rust runtime
+# Vidu S3 Avatar Mini · RTX 5090 Rust Runtime
 
-将 GB10 版 Rust 调度、CUDA Driver 运行时和 C++/CUDA 算子迁移到 NVIDIA RTX 5090（SM120）。Rust 管理常驻 worker、GPU 队列和 KV 内存，Python/PyTorch 负责加载 Avatar Mini、音频条件及 LightVAE。默认使用 Avatar Mini 的 INT8 W8A8 权重和 BF16 层，保留全部 24 层。
+This project ports the GB10 Rust scheduler, CUDA Driver runtime, and C++/CUDA operators to the NVIDIA RTX 5090 (SM120). Rust manages the persistent worker, GPU queues, and KV cache memory. Python and PyTorch handle Avatar Mini model loading, audio conditioning, and LightVAE. The default configuration uses Avatar Mini's INT8 W8A8 weights, keeps BF16 layers at their original precision, and runs all 24 layers.
 
-## 构建
+## Build
 
-实测环境为 Linux x86-64、RTX 5090 32 GB、CUDA Toolkit 12.8、Python 3.12、PyTorch 2.8.0+cu128、Triton 3.4.0 和 Rust 1.85.1。构建需要支持 C++20 的 CUDA 主机编译器、Rust 工具链及 NVIDIA 驱动，运行需要支持 libx264 和 AAC 的 FFmpeg。
+The tested environment uses Linux x86-64, an RTX 5090 with 32 GB of VRAM, CUDA Toolkit 12.8, Python 3.12, PyTorch 2.8.0+cu128, Triton 3.4.0, and Rust 1.85.1. Building requires a C++20-capable CUDA host compiler, a Rust toolchain, and an NVIDIA driver. Running inference requires FFmpeg with libx264 and AAC support.
 
 ```bash
 python3.12 -m venv .venv
@@ -15,11 +15,17 @@ python -m pip install -r requirements.txt
 ./scripts/build.sh
 ```
 
-`setup_upstream.sh` 获取固定版本的官方 Vidu S3 源码并应用 5090 兼容改动。使用独立的虚拟环境，SDPA 路径依赖此环境未安装 `flash-attn` 和 `sageattention`。`build.sh` 产生 Rust 调度器、CUDA Driver 动态库和 SM120 CUDA 扩展。用 `CUDA_HOME` 指向 CUDA Toolkit，用 `LIBCUDA_DIR` 指定构建时包含 `libcuda.so` 的目录。运行时由系统 NVIDIA 驱动提供 `libcuda.so.1`。
+`setup_upstream.sh` fetches a pinned revision of the official Vidu S3 source and applies the RTX 5090 compatibility changes. Use a clean virtual environment so the runtime selects the PyTorch SDPA fallback when `flash-attn` and `sageattention` are absent.
 
-## 权重
+`build.sh` builds the Rust dispatcher, the shared library for the CUDA Driver runtime, and the SM120 CUDA extension. Set `CUDA_HOME` to the CUDA Toolkit directory and `LIBCUDA_DIR` to the directory containing the link-time `libcuda.so`. The installed NVIDIA driver provides `libcuda.so.1` at runtime.
 
-从官方 [Vidu S3 ModelScope](https://modelscope.cn/models/GensPI/Vidu-S3) 或 [Hugging Face](https://huggingface.co/GensPI/Vidu-S3) 获取 Avatar Mini 的 quantized backbone、Audio VAE 和 LightVAE decoder。其余组件为 [T5Gemma](https://huggingface.co/google/t5gemma-9b-9b-prefixlm-it)、[Wan 2.2 VAE](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B) 和 [wav2vec2](https://huggingface.co/facebook/wav2vec2-base-960h)。按以下结构放置完整模型文件，也可以链接已有的本地权重目录。
+## Model weights
+
+Download the Avatar Mini quantized backbone, Audio VAE, and LightVAE decoder from the official Vidu S3 model repository. [ModelScope](https://modelscope.cn/models/GensPI/Vidu-S3) · [Hugging Face](https://huggingface.co/GensPI/Vidu-S3)
+
+Download the other three model components from their official repositories. [T5Gemma](https://huggingface.co/google/t5gemma-9b-9b-prefixlm-it) · [Wan 2.2 VAE](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B) · [wav2vec2](https://huggingface.co/facebook/wav2vec2-base-960h)
+
+Arrange the model files as shown below. You can also symlink to existing local weight directories.
 
 ```text
 weights/
@@ -32,22 +38,26 @@ weights/
     └── lightvae/decoder.safetensors
 ```
 
-T5Gemma 可直接使用完整的官方模型目录。若复用仅含 encoder 的四分片缓存，需同时保留与该缓存匹配的 `model.safetensors.index.json` 和 tokenizer 文件。
+The complete official T5Gemma directory works as downloaded. If you reuse a four-shard encoder-only cache, keep its matching `model.safetensors.index.json` and tokenizer files.
 
-## 运行
+## Run
 
-提供参考人像、驱动语音和 UTF-8 提示词文件。尺寸按宽×高填写，`288x512` 为竖屏，`512x288` 为横屏。步数可选 2 或 3。每个 chunk 对应 0.5 秒，`8`、`10` 和 `60` 分别对应 4、5 和 30 秒；接受更短的输入音频并补齐，超过所选时长的输入会被拒绝。
+Supply a reference portrait, a driving speech file, and a UTF-8 prompt file. Specify the dimensions as width × height. Use `288x512` for portrait or `512x288` for landscape. Choose either 2 or 3 denoising steps.
+
+Each chunk covers 0.5 seconds. The supported chunk counts are `8`, `10`, and `60`, corresponding to 4, 5, and 30 seconds. The runner pads shorter audio with silence and rejects audio longer than the selected duration.
 
 ```bash
 ./scripts/run_avatar.sh weights portrait.png speech.wav prompt.txt runs/portrait 288x512 2 10
 ```
 
-成片路径为 `runs/portrait/avatar/avatar_lr.mp4`，成片以 24 FPS 播放，旁边的 `timings.json` 包含分阶段耗时和 GPU 运行信息。吞吐可用报告中的 `frames / wall_s` 计算，常驻进程的首次加载时间单列在 `resident_load.json`。可用 `VIDU_UPSTREAM_DIR` 和 `VIDU_BUILD_DIR` 指定其他源码、构建目录。共享 GPU 的任务可使用同一个 `VIDU_GPU_LOCK` 文件串行运行。
+The script writes a 24 FPS video to `runs/portrait/avatar/avatar_lr.mp4`. The accompanying `timings.json` records per-stage timings and GPU runtime metrics. Calculate processing throughput as `frames / wall_s`. The worker's initial load time is recorded separately in `resident_load.json`.
 
-CUDA 算子及调度在 `src/`，上游适配在 `scripts/adapt_upstream.py`。归档的 GB10 模块名称保留，以便与原有调用接口对照。
+Use `VIDU_UPSTREAM_DIR` and `VIDU_BUILD_DIR` to override the upstream source and build directories. Jobs sharing a GPU can use the same `VIDU_GPU_LOCK` file to run one at a time.
 
-## 归属
+The CUDA operators and scheduling code are in `src/`. The upstream compatibility changes are in `scripts/adapt_upstream.py`. The original GB10 module names are retained for compatibility with existing callers.
+
+## Attribution
 
 This product is based on Vidu S3.
 
-Vidu S3 上游代码与模型适用官方许可和对应模型条款。RTX 5090 适配用于兼容移植所用的 PyTorch/CUDA 环境。官方源码由安装脚本从上游获取。 [上游许可](https://github.com/shengshu-ai/Vidu-S3/blob/c03189aacaf4aed85d3cb26ef35ddae150c3086f/LICENSE) · [NOTICE](https://github.com/shengshu-ai/Vidu-S3/blob/c03189aacaf4aed85d3cb26ef35ddae150c3086f/NOTICE) · [第三方声明](https://github.com/shengshu-ai/Vidu-S3/blob/c03189aacaf4aed85d3cb26ef35ddae150c3086f/THIRD_PARTY_NOTICES.md)
+The upstream Vidu S3 code and models are subject to the official license and the applicable model terms. The RTX 5090 changes support the PyTorch and CUDA environment used for this port. The setup script retrieves the original source from the upstream repository. [Upstream license](https://github.com/shengshu-ai/Vidu-S3/blob/c03189aacaf4aed85d3cb26ef35ddae150c3086f/LICENSE) · [NOTICE](https://github.com/shengshu-ai/Vidu-S3/blob/c03189aacaf4aed85d3cb26ef35ddae150c3086f/NOTICE) · [Third-party notices](https://github.com/shengshu-ai/Vidu-S3/blob/c03189aacaf4aed85d3cb26ef35ddae150c3086f/THIRD_PARTY_NOTICES.md)
