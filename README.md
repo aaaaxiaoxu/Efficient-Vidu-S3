@@ -52,36 +52,20 @@ Throughput is encoded frames divided by request wall time with the models alread
 
 ### With native ×4 super-resolution
 
-Vidu uses W8A8 + BF16 with all 24 layers. Each cell shows the fastest measured run for that configuration and audio cache state. These results use stock FP16 Real-ESRGAN General weights at the model's native ×4 scale.
+Vidu uses W8A8 + BF16 with all 24 layers. Each row reports the fastest measured run with uncached audio. These results use stock FP16 Real-ESRGAN General weights at the model's native ×4 scale.
 
-| Vidu Coarse Output | Vidu Denoising Steps | Upscale | Output | Uncached Audio FPS | Cached Audio FPS |
-| :--- | ---: | :---: | :--- | ---: | ---: |
-| 288 × 512 | 2 | ×4 | 1152 × 2048 | **33.87** | **35.69** |
-| 288 × 512 | 3 | ×4 | 1152 × 2048 | **27.17** | **28.29** |
-| 304 × 528 | 2 | ×4 | 1216 × 2112 | **31.72** | **32.94** |
-| 304 × 528 | 3 | ×4 | 1216 × 2112 | **25.22** | **26.59** |
-| 320 × 568 | 2 | ×4 | 1280 × 2272 | **27.31** | **28.51** |
-| 336 × 592 | 2 | ×4 | 1344 × 2368 | **24.38** | **25.67** |
-
-<details>
-<summary>Voice-driven upscaling tests</summary>
-
-All rows start from 288 × 512 with two denoising steps and use stock FP16 Real-ESRGAN General at native ×4. Render throughput runs from supplied speech to encoded avatar video. The Qwen rows replay recorded PCM from the first supplied audio packet.
-
-| Speech input | Case | Output | Encoded frames | Render FPS |
-| :--- | :--- | :--- | ---: | ---: |
-| Complete WAV | 5.65 s long reply | 1152 × 2048 | 145 | **30.47** |
-| Complete WAV | Back-to-back short reply | 1152 × 2048 | 37 | **25.76** |
-| Complete WAV | Back-to-back long reply | 1152 × 2048 | 145 | **31.01** |
-| Qwen PCM replay | Short reply | 1152 × 2048 | 133 | **29.10** |
-| Qwen PCM replay | Follow-up reply | 1152 × 2048 | 181 | **33.53** |
-| Qwen PCM replay | Reply after interruption | 1152 × 2048 | 265 | **36.26** |
-
-</details>
+| Vidu Coarse Output | Vidu Denoising Steps | Upscale | Output | Uncached Audio FPS |
+| :--- | ---: | :---: | :--- | ---: |
+| 288 × 512 | 2 | ×4 | 1152 × 2048 | **33.87** |
+| 288 × 512 | 3 | ×4 | 1152 × 2048 | **27.17** |
+| 304 × 528 | 2 | ×4 | 1216 × 2112 | **31.72** |
+| 304 × 528 | 3 | ×4 | 1216 × 2112 | **25.22** |
+| 320 × 568 | 2 | ×4 | 1280 × 2272 | **27.31** |
+| 336 × 592 | 2 | ×4 | 1344 × 2368 | **24.38** |
 
 ### Quantized two-step output without super-resolution
 
-Vidu renders at the listed portrait resolution in two denoising steps. Throughput includes LightVAE decoding and MP4 encoding. Both precision modes preserve the original BF16 projections. The tables show runs averaging at least **24 FPS**.
+Vidu renders at the listed portrait resolution in two denoising steps. Throughput includes LightVAE decoding and MP4 encoding. Both precision modes preserve the original BF16 projections. The table shows runs averaging at least **24 FPS**.
 
 #### NVFP4 and layer skipping
 
@@ -97,28 +81,6 @@ FPS measured on 30-second requests with uncached audio. The 21-layer variants sk
 - **Stable at 384 × 688.** NVFP4 with 21 layers averaged **26.34 FPS**, with all 59 output intervals within 500 ms and a maximum of 499.7 ms. At 392 × 704 it averaged **24.41 FPS**, with 16 intervals over 500 ms.
 - **Stable at 368 × 656 with all 24 layers.** NVFP4 averaged **25.72 FPS**, with all 59 intervals within 500 ms.
 - **Quality at 384 × 688.** The 21-layer run executed 208 NVFP4 projections and preserved 45 BF16 projections. Its SSIM against the 24-layer NVFP4 run on the same clip was 0.867.
-
-<details>
-<summary>W8A8 baseline · 24 layers</summary>
-
-The cached column shows the fastest measured run at each resolution.
-
-| Ours Output | Uncached Audio FPS | Cached Audio FPS |
-| :--- | ---: | ---: |
-| 288 × 512 | — | **42.98** |
-| 304 × 544 | — | **38.75** |
-| 320 × 568 | — | **34.08** |
-| 336 × 592 | — | **31.89** |
-| 352 × 624 | **26.48** | **29.61** |
-| 352 × 640 | **25.46** | **26.91** |
-| 360 × 640 | — | **25.13** |
-| 368 × 656 | — | **24.01** |
-
-The W8A8 baseline reached **25.46 FPS** at 352 × 640 with all 59 output intervals within 500 ms. The longest interval was 494 ms.
-
-The larger runs use expandable CUDA allocator segments and share packed KV scratch across ten attention layers, or across 16 layers for 368 × 656 and above. At 360 × 640 the runner pads the backbone input to 368 × 640 and crops back to the listed output size. At 368 × 656, three of nine short-clip delivery intervals exceeded 500 ms.
-
-</details>
 
 ## Build
 
