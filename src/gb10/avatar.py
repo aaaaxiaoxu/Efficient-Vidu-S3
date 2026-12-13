@@ -9,9 +9,10 @@ import subprocess
 import tempfile
 from time import perf_counter
 
+import numpy as np
 import torch
 
-from .pipeline import generate, prepare_audio
+from .pipeline import generate, isolated_sr, prepare_audio
 from .kernels import FusedTinySR, ViduOps
 from resident_avatar import ResidentAvatar
 from run_avatar_gb10 import GIB, ffmpeg_command, read_driver, save_mux_audio, write_avatar_watermark
@@ -27,6 +28,7 @@ def arguments():
     parser.add_argument("--chunks", type=int, choices=(8, 10, 60), default=10,
                         help="Half-second audio chunks (default: 10)")
     parser.add_argument("--benchmark-only", action="store_true", help="Discard frames instead of encoding a video")
+    parser.add_argument("--compare", action="store_true", help="Also measure generation alone, eager and isolated SR")
     args = parser.parse_args()
     args.sr_weights = args.sr_weights or args.weights / "tiny_sr4x.safetensors"
     build = args.build_dir
@@ -88,7 +90,7 @@ def run(w, driver):
     fused = FusedTinySR(eager, args.size, w.engine.restore)
     features = prepare_audio(args.weights, driver)
     warm = features[0], features[1][:8]
-    methods = {"fused": fused}
+    methods = {"lr": None, "eager": eager, "fused": fused} if args.compare else {"fused": fused}
     for kind in methods:
         if kind != "lr":
             generate(w, warm, ops, kind, methods[kind])
@@ -98,16 +100,32 @@ def run(w, driver):
                   sr_sha256=hashlib.sha256(args.sr_weights.read_bytes()).hexdigest(),
                   sr_dtype="fp16", plans=fused.plans, graph_mae_rgb8=fused.mae,
                   timing="prefill to host RGB8, excludes setup, audio features and encoding", runs={})
+    reference = None
     for kind, sr in methods.items():
         export = kind == "fused" and not args.benchmark_only
         row, queue = generate(w, features, ops, kind, sr, export=export)
+        if reference is None:
+            reference = row["lr_sha256"]
+        if row["lr_sha256"] != reference:
+            raise RuntimeError("Low-resolution RGB differs between SR variants")
         report["runs"][kind] = row
         print(f"{kind}: {row['frames']} frames in {row['seconds']:.3f} s, {row['fps']:.2f} fps")
-        if export:
-            start = perf_counter()
-            export_video(w, queue.pixels, driver)
-            report["encode_seconds"] = perf_counter() - start
+        if kind == "lr":
+            inputs = queue.inputs
+        if kind == "eager":
+            samples = queue.samples
+        if kind == "fused":
+            if args.compare:
+                report["eager_vs_fused_mae_rgb8"] = {
+                    i: float(np.abs(x.astype(np.int16) - samples[i]).mean()) for i, x in queue.samples.items()
+                }
+            if export:
+                start = perf_counter()
+                export_video(w, queue.pixels, driver)
+                report["encode_seconds"] = perf_counter() - start
         del queue
+    if args.compare:
+        report["sr_only"] = {k: isolated_sr(w, inputs, k, methods[k]) for k in ("eager", "fused")}
     (args.output / "timings.json").write_text(json.dumps(report, indent=2) + "\n")
 
 

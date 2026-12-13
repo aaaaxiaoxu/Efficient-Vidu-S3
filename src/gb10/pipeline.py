@@ -189,3 +189,16 @@ def generate(w, features, ops, variant, sr, *, export=False):
                   min_preroll_s=float(max(ready - np.arange(count) / FPS)),
                   nvfp4=w.fp4.report(), fusions=dict(ops.calls))
     return result, queue
+
+
+def isolated_sr(w, inputs, variant, sr):
+    queue = FrameQueue(w, variant, sr, len(inputs))
+    torch.cuda.synchronize()
+    with torch.cuda.stream(w.engine.restore):
+        start = perf_counter()
+        for frame in inputs:
+            queue.submit(frame, 2)
+        torch.cuda.synchronize()
+        elapsed = perf_counter() - start
+    return dict(frames=len(inputs), seconds=elapsed, fps=len(inputs) / elapsed,
+                lr_sha256=queue.validate())
