@@ -46,9 +46,21 @@ We profiled the full 24-layer model on Ascend over 100 clips and 2,000 video sol
 
 ## Real-time benchmarks
 
-All measurements use one RTX 5090 and Vidu S3 Avatar Mini. The tables cover portrait Vidu coarse outputs of 288 × 512 or larger. The super-resolution table lists sustained benchmarks at or above **24 FPS**. Dimensions are width × height.
+All measurements use one RTX 5090 and Vidu S3 Avatar Mini. The tables cover portrait Vidu coarse outputs of 288 × 512 or larger. The optimized ×4 table lists sustained benchmarks at or above **24 FPS**. Dimensions are width × height.
 
-Throughput is encoded frames divided by request wall time with the models already loaded. It includes generation, LightVAE decoding, any upscaling, and MP4 or fragmented MP4 encoding. New audio includes audio conditioning. Output playback is **24 FPS**.
+For the optimized configurations, throughput is encoded frames divided by request wall time with the models already loaded. It includes generation, LightVAE decoding, any upscaling, and MP4 or fragmented MP4 encoding. New audio includes audio conditioning. Output playback is **24 FPS**.
+
+### Official Vidu S3 with built-in Refiner
+
+This baseline runs the upstream Python/Triton Avatar Mini pipeline on one RTX 5090 with single-GPU compatibility patches. It uses three backbone denoising steps and one built-in ×2 Refiner step per window. Each completed request produces 121 frames from five seconds of driving audio. End-to-end time includes model loading, audio conditioning, generation, and MP4 encoding.
+
+| Preset | Vidu Backbone Output | Refiner Target | End-to-End Time | End-to-End FPS | Result |
+| :--- | :--- | :--- | ---: | ---: | :--- |
+| 384 | 288 × 512 | 576 × 1024 | 40.56 s | 2.98 | MP4 generated |
+| 512 (default) | 384 × 688 | 768 × 1376 | 55.25 s | 2.19 | MP4 generated |
+| 480p | 480 × 848 | 960 × 1696 | — | — | Backbone out of memory |
+| 540p | 544 × 960 | 1088 × 1920 | — | — | Backbone out of memory |
+| 768 | 576 × 1024 | 1152 × 2048 | — | — | Backbone out of memory |
 
 ### With native ×4 super-resolution
 
