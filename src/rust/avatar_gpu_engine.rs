@@ -9,6 +9,7 @@ type Status = c_int;
 type Chunk = extern "C" fn(usize) -> Status;
 type Gemm = extern "C" fn(usize, usize, usize, usize, usize, i32, i32, i32, i32, i32, Handle) -> Status;
 const DEPTH: usize = 2;
+const STREAMS: usize = if cfg!(gb10) { 3 } else { 2 };
 
 #[link(name = "cuda")]
 extern "C" {
@@ -22,6 +23,8 @@ extern "C" {
     fn cuEventCreate(event: *mut Handle, flags: u32) -> Status;
     fn cuEventDestroy_v2(event: Handle) -> Status;
     fn cuEventRecord(event: Handle, stream: Handle) -> Status;
+    #[cfg(gb10)]
+    fn cuEventSynchronize(event: Handle) -> Status;
     fn cuEventElapsedTime(ms: *mut f32, start: Handle, end: Handle) -> Status;
     fn cuGraphLaunch(graph: Handle, stream: Handle) -> Status;
     fn cuMemAlloc_v2(address: *mut u64, bytes: usize) -> Status;
@@ -38,8 +41,10 @@ struct Arena {
 #[derive(Default)]
 pub struct Engine {
     context: Handle,
-    streams: [Handle; 2],
+    streams: [Handle; STREAMS],
     timeline: [[Handle; 2]; DEPTH],
+    #[cfg(gb10)]
+    sr_ready: [Handle; DEPTH],
     arena: Mutex<Arena>,
     g64: AtomicU64,
     g128: AtomicU64,
@@ -55,6 +60,10 @@ impl Drop for Engine {
                 cuMemFree_v2(p);
             }
             for e in self.timeline.into_iter().flatten().filter(|e| *e != 0) {
+                cuEventDestroy_v2(e);
+            }
+            #[cfg(gb10)]
+            for e in self.sr_ready.into_iter().filter(|e| *e != 0) {
                 cuEventDestroy_v2(e);
             }
             for s in self.streams.into_iter().filter(|s| *s != 0) {
@@ -77,6 +86,10 @@ pub unsafe extern "C" fn gb10_engine_open(result: *mut *mut Engine) -> Status {
         for s in &mut r.streams { check(cuStreamCreate(s, 1))?; }
         for t in &mut r.timeline {
             for event in t { check(cuEventCreate(event, 0))?; }
+        }
+        #[cfg(gb10)]
+        for event in &mut r.sr_ready {
+            check(cuEventCreate(event, 2))?; // Dependency only, no timing.
         }
         Ok(())
     })();
@@ -142,8 +155,9 @@ pub unsafe extern "C" fn gb10_engine_stats(r: &Engine, out: *mut [u64; 5]) {
             r.g64.load(Ordering::Relaxed), r.g128.load(Ordering::Relaxed)];
 }
 
-fn run(r: &Engine, count: usize, calculate: Chunk, decode: Chunk) -> Result<f32, Status> {
+fn run(r: &Engine, count: usize, calculate: Chunk, decode: impl Fn(usize) -> Status + Sync) -> Result<f32, Status> {
     thread::scope(|scope| {
+        let decode = &decode;
         let (sender, work) = mpsc::sync_channel::<usize>(DEPTH);
         let (done, results) = mpsc::channel::<(usize, Status)>();
         scope.spawn(move || unsafe {
@@ -165,7 +179,12 @@ fn run(r: &Engine, count: usize, calculate: Chunk, decode: Chunk) -> Result<f32,
             if reported != seq { return Err(-3); }
             let [start, end] = r.timeline[seq % DEPTH];
             let mut ms = 0.0;
-            unsafe { check(cuEventElapsedTime(&mut ms, start, end))?; }
+            unsafe {
+                // The frame decoder can enqueue work without draining its stream.
+                #[cfg(gb10)]
+                check(cuEventSynchronize(end))?;
+                check(cuEventElapsedTime(&mut ms, start, end))?;
+            }
             elapsed += ms;
             Ok(())
         };
@@ -189,7 +208,7 @@ fn run(r: &Engine, count: usize, calculate: Chunk, decode: Chunk) -> Result<f32,
 pub unsafe extern "C" fn gb10_engine_run(
     r: &Engine, count: usize, calculate: Chunk, decode: Chunk, ms: *mut f32,
 ) -> Status {
-    let work = run(r, count, calculate, decode);
+    let work = run(r, count, calculate, |seq| decode(seq));
     let tails = r.streams.map(|s| cuStreamSynchronize(s));
     match work {
         Ok(time) => { *ms = time; tails.into_iter().find(|s| *s != 0).unwrap_or(0) }
