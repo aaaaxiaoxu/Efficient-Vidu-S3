@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0f0f0f">
   <title>Efficient Vidu S3 | Real-Time Avatar Generation</title>
-  <meta name="description" content="Compare Vidu S3 Avatar Mini with the official Refiner and Efficient Vidu S3 with General 4× across seven English and Mandarin portraits.">
+  <meta name="description" content="Compare Vidu S3 Avatar Mini with the official Refiner and Efficient Vidu S3 with General 4× across five English and Mandarin portraits.">
   <link rel="icon" type="image/svg+xml" href="./mark.svg">
-  <link rel="preload" as="image" href="./media/lanterns-general.jpg">
+  <link rel="preload" as="image" href="./media/atrium-general.jpg">
   <link rel="stylesheet" href="./style.css">
-  <script defer src="./comparison.js"></script>
+  <script defer src="./comparison.js?v=2"></script>
 </head>
 <body>
   <header class="masthead">
@@ -46,8 +46,8 @@
         <div class="rail" id="rail"></div>
         <div class="player" id="player" role="group" aria-label="Video comparison">
           <div class="frame">
-            <video id="general" muted playsinline preload="none" aria-label="Efficient Vidu S3, General 4×" poster="./media/lanterns-general.jpg"></video>
-            <video id="refiner" muted playsinline preload="none" aria-label="Vidu S3, official Refiner 2×" poster="./media/lanterns-refiner.jpg"></video>
+            <video id="general" muted playsinline preload="none" aria-label="Efficient Vidu S3, General 4×" poster="./media/atrium-general.jpg"></video>
+            <video id="refiner" muted playsinline preload="none" aria-label="Vidu S3, official Refiner 2×" poster="./media/atrium-refiner.jpg"></video>
 
             <div class="speeds" aria-label="Generation throughput">
               <span class="reference">2.98fps</span>
@@ -63,10 +63,10 @@
           </div>
 
           <div class="transport">
-            <input class="seek" type="range" id="seek" aria-label="Video timeline" min="0" max="8" value="0" step="any">
+            <input class="seek" type="range" id="seek" aria-label="Video timeline" min="0" max="5" value="0" step="any">
             <div class="controls">
               <button id="play" aria-label="Play" class="tool"><svg class="icon play" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg><svg class="icon pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></svg></button>
-              <span class="clock"><span id="elapsed">0:00</span><span class="slash">/</span><span id="duration">0:08</span></span>
+              <span class="clock"><span id="elapsed">0:00</span><span class="slash">/</span><span id="duration">0:05</span></span>
               <button id="sound" class="tool" aria-label="Unmute"><svg class="icon volume-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg><svg class="icon volume-2" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg></button>
               <button id="captions" class="tool" aria-label="Captions" aria-pressed="false"><svg class="icon captions" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2" ry="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg></button>
               <button id="expand" class="tool" aria-label="Fullscreen"><svg class="icon maximize" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg><svg class="icon minimize" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg></button>

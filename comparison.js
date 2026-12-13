@@ -1,13 +1,11 @@
 "use strict";
 
 const scenes = [
-  { id: "lanterns", name: "Lantern light", frames: 193, lang: "zh", speech: "灯笼亮了。今晚大家都来，我们一边喝茶，一边听戏，慢慢聊到夜深。" },
-  { id: "sunroom", name: "Afternoon sun", frames: 145, lang: "zh", speech: "下午的阳光刚好照进来，我把窗户打开了，屋里一下子舒服多了。" },
-  { id: "vinyl", name: "Record collection", frames: 157, lang: "en", speech: "I found this old record yesterday. The second track sounds even better than I remembered." },
-  { id: "cafe", name: "Morning café", frames: 97, lang: "en", speech: "The café is quiet this morning. I saved you a seat by the window." },
-  { id: "rain", name: "After the rain", frames: 133, lang: "zh", speech: "雨刚停，路灯映在水里。我们沿着这条街慢慢走吧。" },
   { id: "atrium", name: "Golden hour", frames: 121, lang: "en", speech: "Look at the light on the wall. That's my favorite part of this room." },
-  { id: "studio", name: "Studio", frames: 85, lang: "en", speech: "Give the idea a day. The details can wait." }
+  { id: "vinyl", name: "Record collection", frames: 157, lang: "en", speech: "I found this old record yesterday. The second track sounds even better than I remembered." },
+  { id: "studio", name: "Studio", frames: 85, lang: "en", speech: "Give the idea a day. The details can wait." },
+  { id: "lanterns", name: "Lantern light", frames: 193, lang: "zh", speech: "灯笼亮了。今晚大家都来，我们一边喝茶，一边听戏，慢慢聊到夜深。" },
+  { id: "sunroom", name: "Afternoon sun", frames: 145, lang: "zh", speech: "下午的阳光刚好照进来，我把窗户打开了，屋里一下子舒服多了。" }
 ];
 
 const get = id => document.getElementById(id);
