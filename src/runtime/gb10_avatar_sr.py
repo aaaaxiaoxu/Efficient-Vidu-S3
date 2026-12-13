@@ -57,7 +57,8 @@ class AvatarSuperResolution:
         with torch.autocast("cuda", dtype=torch.float16):
             return self.model(inputs)[0]
 
-    def pack_rgb8(self, frames, scale):
+    @staticmethod
+    def pack_rgb8(frames, scale):
         down = 4 // scale
         timesteps, channels, h, w = frames.shape
         shape = timesteps, h // down, w // down, channels

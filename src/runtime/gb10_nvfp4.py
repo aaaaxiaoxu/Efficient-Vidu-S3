@@ -47,14 +47,17 @@ class NVFP4Linear(nn.Module):
             rows = F.pad(rows, (0, self.k_pad))
         alpha = global_multiplier(rows)
         data, scales = self.ops.scaled_fp4_quant(rows, alpha)
+        return self.packed_forward(data, scales, alpha, x.shape[:-1], x.dtype)
+
+    def packed_forward(self, data, scales, alpha, leading, dtype):
         out = self.ops.cutlass_scaled_fp4_mm(
             data, self.packed, scales, self.scales,
             self.weight_inverse / alpha, torch.bfloat16,
-        )[:, :self.out_features].to(x.dtype)
+        )[:, :self.out_features].to(dtype)
         self.calls[self.source_format] += 1
         self.hits += 1
         out = out if self.bias is None else out + self.bias
-        return out.reshape(*x.shape[:-1], self.out_features)
+        return out.reshape(*leading, self.out_features)
 
 
 class NVFP4Backbone:
@@ -69,14 +72,19 @@ class NVFP4Backbone:
         self.fused_swiglu = False
         self.silu_probe = None
         self.silu_calls = 0
+        self.gate_pack = None
         original_ffn = GatedMLP.forward
 
         def forward(block, x):
             if self.fused_swiglu and isinstance(block.linear_fc2, NVFP4Linear):
                 proj = block.linear_fc1(x)
                 flat = proj.reshape(-1, proj.shape[-1]).contiguous()
-                gated = torch.ops.gb10_w8a8.swiglu_bf16(flat)
                 self.silu_calls += 1
+                if self.gate_pack is not None:
+                    fc2 = block.linear_fc2
+                    packed, scales, alpha = self.gate_pack(flat, fc2)
+                    return fc2.packed_forward(packed, scales, alpha, proj.shape[:-1], proj.dtype)
+                gated = torch.ops.gb10_w8a8.swiglu_bf16(flat)
                 return block.linear_fc2(gated.reshape(*proj.shape[:-1], gated.shape[-1]))
             return original_ffn(block, x)
 

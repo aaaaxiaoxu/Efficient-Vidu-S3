@@ -241,7 +241,7 @@ class ResidentAvatar:
     def supports_chunk_count(self, chunks):
         return chunks in (8, 10, 60)
 
-    def start(self, name, mode, kernel, chunks, drop="", *, output_path=None, fragmented=False):
+    def configure_request(self, name, mode, kernel, chunks, drop=""):
         if self.session is not None or not name.isascii() or not name.replace("-", "").replace("_", "").isalnum():
             raise ValueError("Expected idle worker and a simple run id")
         if mode not in ("serial", "stream", "overlap", "native") or kernel not in (
@@ -307,11 +307,15 @@ class ResidentAvatar:
 
                 self.fp4 = NVFP4Backbone()
             self.fp4.enable(self.model, dropped, kernel != "cpp_nvfp4", keep_bf16=kernel == "cpp_nvfp4_keepbf16")
+        self.trials.enabled = kernel == "tuned" or fast
+        return dropped
+
+    def start(self, name, mode, kernel, chunks, drop="", *, output_path=None, fragmented=False):
+        dropped = self.configure_request(name, mode, kernel, chunks, drop)
         root = self.args.output / name
         root.mkdir(exist_ok=False)
         start = time.perf_counter()
         torch.cuda.reset_peak_memory_stats()
-        self.trials.enabled = kernel == "tuned" or fast
         timings = Timings()
         with timings.stage("audio_prepare_or_cached"):
             was_cached = chunks in self.audio_cache

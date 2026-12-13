@@ -6,7 +6,7 @@
   <a href="https://www.modelscope.cn/models/WillWu111/tiny-sr4x"><img src="https://img.shields.io/badge/ModelScope-Weights-624AFF?style=flat" alt="ModelScope Weights"></a>
 </p>
 
-Efficient Vidu S3 uses Rust scheduling, custom C++/CUDA kernels, and ×4 super-resolution to deliver real-time avatar video at **1152p on NVIDIA GB10** and **1344p on RTX 5090**. The runtime also supports backbone pruning and NVFP4 quantization.
+Efficient Vidu S3 uses Rust scheduling, custom C++/CUDA kernels, and native ×4 super-resolution. The [GB10 path](#gb10-generation-and-super-resolution) targets **204 × 458 → 816 × 1832** with two denoising steps. The [RTX 5090 benchmarks](#real-time-benchmarks) cover outputs up to **1344 × 2368**. These paths share model weights, not binaries or timing boundaries.
 
 https://github.com/user-attachments/assets/916977dd-248f-41a1-a41b-b43dcdcda95e
 
@@ -14,9 +14,9 @@ https://github.com/user-attachments/assets/916977dd-248f-41a1-a41b-b43dcdcda95e
 
 ## Contributions
 
-- **Rust scheduling and C++/CUDA kernels.** Rust keeps the inference worker resident and uses CUDA events to coordinate two streams on one GPU, with up to two chunks in flight. The compute stream denoises the next chunk while the media stream decodes the current chunk with LightVAE. In the super-resolution benchmark, the media stage also runs Real-ESRGAN and sends frames to FFmpeg for fragmented MP4 output. Rust also owns and reuses GPU memory for the attention KV cache. Custom C++/CUDA kernels handle groupwise INT8 activation quantization, fused SwiGLU and quantization, KV packing with rotary embeddings, and tiled INT8 Tensor Core matrix multiplication.
+- **Rust scheduling and C++/CUDA kernels.** Rust coordinates denoising and LightVAE decoding on two streams, with up to two chunks in flight. The GB10 build adds a third stream for framewise TinySR4x. Rust also owns and reuses GPU memory for the attention KV cache. Custom C++/CUDA kernels handle groupwise INT8 activation quantization, fused SwiGLU and quantization, KV packing with rotary embeddings, and tiled INT8 Tensor Core matrix multiplication.
 - **Pruning and quantization.** We used relative residual RMS to shortlist backbone blocks for pruning. Skipping layers 17–19 (1-based) and using NVFP4 gave the highest resolution with stable delivery in our RTX 5090 sweep. The experimental vLLM/CUTLASS adapter packs W8A8 projection weights into NVFP4 and quantizes their activations at runtime, preserving the original BF16 projections. The GB10 benchmark ran 238 INT8 projections in NVFP4 and kept 51 in BF16. The default RTX 5090 launcher uses the validated W8A8 + BF16 configuration. [Native benchmarks](#quantized-two-step-output-without-super-resolution)
-- **Distilled ×4 video super-resolution.** Our lightweight upscaler uses FlashVSR v1.1 Base as its teacher. It turns 288 × 512 Vidu S3 portrait frames into 1152 × 2048 output and is designed for streaming avatar video.
+- **Distilled ×4 video super-resolution.** [TinySR4x](https://huggingface.co/yunfengWu/tiny-sr4x) is a framewise RGB upscaler trained from Real-ESRGAN General with FlashVSR v1.1 Full in the later distillation stage. No teacher model is needed at inference.
 
 <details>
 <summary>Backbone layer norms</summary>
@@ -90,7 +90,33 @@ FPS measured on 30-second requests with uncached audio. The 21-layer variants sk
 - **Stable at 368 × 656 with all 24 layers.** NVFP4 averaged **25.72 FPS**, with all 59 intervals within 500 ms.
 - **Quality at 384 × 688.** The 21-layer run executed 208 NVFP4 projections and preserved 45 BF16 projections. Its SSIM against the 24-layer NVFP4 run on the same clip was 0.867.
 
-## Build
+## GB10 generation and super-resolution
+
+The GB10 launcher runs **24 layers, two steps, 204 × 458**, with LightVAE and native FP16 TinySR4x. It uses the [same weights](#model-weights) as the RTX 5090 code. The 238 W8A8 projections are packed into NVFP4 in memory; their input activations are quantized at runtime. The 51 BF16 projections stay in BF16. There is no separate NVFP4 checkpoint.
+
+Use a Linux aarch64 environment with an SM121-capable CUDA toolkit, Python 3.12 and development headers, Rust, DejaVu Sans and FFmpeg with libx264/AAC. Start with compatible CUDA builds of PyTorch, Triton and vLLM **for GB10**, not the x86-64 wheels below. The tested stack used CUDA 13.0, torch 2.14.0, Triton 3.8.0, vLLM 0.35.0rc1.dev438+g3b3ffc977, cuDNN 9.24 and cuDNN frontend 1.34.0. The launcher checks for CUTLASS FP4 and fused SwiGLU packing before model loading.
+
+```bash
+python -m pip install -r requirements-gb10.txt
+./scripts/setup_upstream.sh
+./scripts/build.sh --gb10
+./scripts/run_gb10.sh weights portrait.png speech.wav prompt.txt runs/gb10
+```
+
+Use a fresh output directory. The default is 10 half-second chunks; `--chunks 8`, `10` and `60` accept up to 4, 5 and 30 seconds of speech. Shorter audio is padded; longer audio is rejected. The first frame is the portrait head. The launcher writes `avatar_tiny_sr4x.mp4` with audio and the AI-generated label, plus `resident_load.json` and `timings.json`. Encoding runs **after** the timed region. For a 30-second export, allow about 3 GiB for host RGB frames beyond the model working set.
+
+To compare generation alone, the existing PyTorch TinySR4x implementation and the fused path on the same inputs:
+
+```bash
+./scripts/run_gb10.sh weights portrait.png speech30.wav prompt.txt runs/gb10-ab \
+    --chunks 60 --benchmark-only --compare
+```
+
+`--benchmark-only` uses a bounded output ring instead of saving a video. `--compare` also measures isolated SR on the same generated frames and verifies the pre-SR RGB hashes. In `timings.json`, `runs.fused.fps` measures **prefill through the final host RGB8 frame**, after warm-up. This includes the backbone, LightVAE, framewise SR, packing and readback, not model loading, audio conditioning, encoding, playback or voice services. `ready_s` lists frame completion times; `min_preroll_s` estimates the initial buffer needed for this clip at 24 fps. These numbers are not browser or end-to-end streaming measurements.
+
+The GB10 build goes to `bin/gb10/`. Set `CUDA_HOME`, `LIBCUDA_DIR` (directory containing link-time `libcuda.so`), `PYTHON` or `RUSTC` if needed. Use the same `VIDU_BUILD_DIR` for build and run when overriding it. The launcher also honors `VIDU_UPSTREAM_DIR`, `VIDU_GPU_LOCK` and `VIDU_SR_WEIGHTS`.
+
+## Build (RTX 5090)
 
 The tested environment uses Linux x86-64, an RTX 5090 with 32 GB of VRAM, CUDA Toolkit 12.8, Python 3.12, PyTorch 2.8.0+cu128, Triton 3.4.0, and Rust 1.85.1. Building requires a C++20-capable CUDA host compiler, a Rust toolchain, and an NVIDIA driver. Running inference requires FFmpeg with libx264 and AAC support.
 
@@ -119,6 +145,7 @@ Arrange the model files as shown below. You can also symlink to existing local w
 
 ```text
 weights/
+├── tiny_sr4x.safetensors
 ├── Wan2.2_VAE.pth
 ├── t5gemma/
 ├── wav2vec2/
@@ -134,7 +161,9 @@ The complete official T5Gemma directory works as downloaded. If you reuse a four
 
 Download `tiny_sr4x.safetensors` and place it in `weights/`. [Hugging Face](https://huggingface.co/yunfengWu/tiny-sr4x) · [ModelScope](https://www.modelscope.cn/models/WillWu111/tiny-sr4x)
 
-## Run
+The GB10 reference uses G9450 (SHA-256 `d73e832442ff55674bd511058d83b41423cd9ce75a1e28d24aa7d7b37c3eea56`). The checkpoint is loaded strictly and run in FP16. The measured weight digest is saved in `timings.json`.
+
+## Run (RTX 5090)
 
 Supply a reference portrait, a driving speech file, and a UTF-8 prompt file. The default uses **three denoising steps**, the official **W8A8 + BF16** weights, and **all 24 backbone layers**. Specify the dimensions as width × height. Use `288x512` for portrait or `512x288` for landscape.
 
@@ -230,8 +259,9 @@ Per-turn timings are saved under `runs/interaction_metrics/`. Set the same `VIDU
 
 ```text
 src/
+├── gb10/         SM121 generation, fused TinySR4x and benchmarks
 ├── interaction/  Local voice server and browser client
-├── runtime/      Python inference worker and GB10 runtime modules
+├── runtime/      Shared Python inference worker and model adapters
 ├── rust/         Rust dispatcher and CUDA Driver runtime
 ├── cuda/         C++/CUDA kernels and extension builder
 └── tuning/       Kernel tuning profiles

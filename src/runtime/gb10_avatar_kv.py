@@ -19,6 +19,7 @@ class PackedAvatarKV:
         self.fast_norm = False
         self.turbo = False
         self.fuse = False
+        self.norm_scale = None
         self.reserve = None
         self.graph_staged = None
         self.layers = {}
@@ -86,9 +87,11 @@ class PackedAvatarKV:
             if not self.fuse or layer.self_attention.cp_group is not None:
                 return original_block(layer, video, step, conditions, history, video_rope, history_rope)
             scale, gate, mlp_scale, mlp_gate = layer.x_modulation[step].unbind(0)
-            attended, kv = layer.self_attention(layer.norm(video) * scale, conditions, history, video_rope, history_rope)
+            a = self.norm_scale(video, scale) if self.norm_scale else layer.norm(video) * scale
+            attended, kv = layer.self_attention(a, conditions, history, video_rope, history_rope)
             video = ops.residual(video, layer.norm(attended), gate)
-            video = ops.residual(video, layer.norm(layer.x_mlp(layer.norm(video) * mlp_scale)), mlp_gate)
+            h = self.norm_scale(video, mlp_scale) if self.norm_scale else layer.norm(video) * mlp_scale
+            video = ops.residual(video, layer.norm(layer.x_mlp(h)), mlp_gate)
             self.calls["residual_fused"] += 2
             return video, kv
 
