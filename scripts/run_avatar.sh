@@ -19,7 +19,8 @@ case "$chunks" in
 esac
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-src="$repo/src"
+runtime="$repo/src/runtime"
+tuning="$repo/src/tuning"
 build="${VIDU_BUILD_DIR:-$repo/bin}"
 upstream="${VIDU_UPSTREAM_DIR:-$repo/upstream/Vidu-S3}"
 python="${PYTHON:-python}"
@@ -41,16 +42,16 @@ plan=$(mktemp "$output/dispatch.XXXXXX")
 trap 'rm -f -- "$plan"' EXIT
 printf 'avatar native cpp_tiles %s complete\n' "$chunks" > "$plan"
 
-export PYTHONPATH="$src:$upstream${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$runtime:$upstream${PYTHONPATH:+:$PYTHONPATH}"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1
-dispatch=("$build/avatar_dispatch" "$plan" -- "$python" -u "$src/resident_avatar.py"
+dispatch=("$build/avatar_dispatch" "$plan" -- "$python" -u "$runtime/resident_avatar.py"
     --image "$portrait" --audio "$audio" --long-audio "$audio" --prompt-file "$prompt"
     --size "$size" --steps "$steps" --weights "$weights" --output "$output"
     --allocator-headroom-gib "${VIDU_ALLOCATOR_HEADROOM_GIB:-6}"
-    --packed-kv --tile-plan "$src/matmul_tuning.json"
-    --compress-tiles "$src/matmul_compress_tuning.json"
+    --packed-kv --tile-plan "$tuning/matmul_tuning.json"
+    --compress-tiles "$tuning/matmul_compress_tuning.json"
     --cpp-library "$build/gb10_w8a8_ops.so"
-    --gpu-engine "$build/libavatar_gpu_compute.so" --native-tiles "$src/gb10_native_speed_tiles.json")
+    --gpu-engine "$build/libavatar_gpu_compute.so" --native-tiles "$tuning/gb10_native_speed_tiles.json")
 if [[ -n "${VIDU_GPU_LOCK:-}" ]]; then
     flock "$VIDU_GPU_LOCK" "${dispatch[@]}"
 else

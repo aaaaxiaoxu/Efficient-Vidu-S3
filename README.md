@@ -140,7 +140,17 @@ The script writes a 24 FPS video to `runs/portrait/avatar/avatar_lr.mp4`. The ac
 
 Use `VIDU_UPSTREAM_DIR` and `VIDU_BUILD_DIR` to override the upstream source and build directories. Jobs sharing a GPU can use the same `VIDU_GPU_LOCK` file to run one at a time.
 
-The CUDA operators and scheduling code are in `src/`. The upstream compatibility changes are in `scripts/adapt_upstream.py`. The original GB10 module names are retained for compatibility with existing callers.
+### Source layout
+
+```text
+src/
+├── runtime/  Python inference worker and GB10 runtime modules
+├── rust/     Rust dispatcher and CUDA Driver runtime
+├── cuda/     C++/CUDA kernels and extension builder
+└── tuning/   Kernel tuning profiles
+```
+
+The upstream compatibility changes are in `scripts/adapt_upstream.py`.
 
 ## Attribution
 
