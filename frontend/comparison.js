@@ -34,6 +34,7 @@ const captions = get("subtitles");
 const transcript = get("transcript");
 const fps = 24;
 const wrap = n => (n + scenes.length) % scenes.length;
+const modes = [...get("modes").querySelectorAll("button")];
 
 function setTheme() {
   const dark = location.hash !== "#light";
@@ -80,8 +81,19 @@ const items = scenes.map((scene, i) => {
 function setSplit() {
   player.style.setProperty("--split", wipe.value + "%");
   const left = Math.round(wipe.valueAsNumber);
+  const mode = wipe.value === "0" || wipe.value === "100" ? wipe.value : "50";
+  if (player.dataset.view !== mode) {
+    player.dataset.view = mode;
+    modes.forEach(b => b.setAttribute("aria-pressed", b.dataset.split === mode));
+  }
   wipe.setAttribute("aria-valuetext", left + "% official, " + (100 - left) + "% efficient");
 }
+modes.forEach(button => {
+  button.onclick = () => {
+    wipe.value = button.dataset.split;
+    setSplit();
+  };
+});
 wipe.oninput = setSplit;
 setSplit();
 

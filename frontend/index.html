@@ -39,11 +39,11 @@
   <main>
     <div class="heading">
       <h1><em>Real-Time</em> Avatar Generation</h1>
-      <p class="legend">
-        <span class="reference">Vidu S3 + Refiner</span>
-        <span class="vs">vs</span>
-        <span class="ours">Efficient Vidu S3</span>
-      </p>
+      <div id="modes" class="segmented" role="group" aria-label="Comparison mode">
+        <button class="reference" data-split="100" aria-pressed="false">Vidu S3<span> + Refiner</span></button>
+        <button data-split="50" aria-pressed="true"><svg class="icon columns-2" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></svg>Compare</button>
+        <button class="ours" data-split="0" aria-pressed="false">Efficient Vidu S3</button>
+      </div>
     </div>
 
     <section class="gallery" aria-label="Avatar comparisons" aria-roledescription="carousel">
@@ -59,7 +59,7 @@
               <span class="ours">28.29fps</span>
             </div>
             <div class="wipe">
-              <div class="divider"></div>
+              <div class="divider" aria-hidden="true"><span><svg class="icon chevrons-left-right" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 7-5 5 5 5"/><path d="m15 7 5 5-5 5"/></svg></span></div>
               <input id="wipe" type="range" min="0" max="100" step="0.1" value="50" aria-label="Comparison divider">
             </div>
             <div id="subtitles" hidden><span id="transcript"></span></div>
