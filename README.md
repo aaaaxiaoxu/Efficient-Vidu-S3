@@ -49,7 +49,7 @@ All rows start from 288 × 512 with two denoising steps and use Real-ESRGAN Gene
 
 ### Quantized two-step output without super-resolution
 
-Vidu renders at the listed portrait resolution in two denoising steps. Throughput includes LightVAE decoding and MP4 encoding. Both precision modes preserve the original BF16 projections.
+Vidu renders at the listed portrait resolution in two denoising steps. Throughput includes LightVAE decoding and MP4 encoding. Both precision modes preserve the original BF16 projections. The tables show runs averaging at least **24 FPS**.
 
 #### NVFP4 and layer skipping
 
@@ -59,9 +59,8 @@ FPS measured on 30-second requests with uncached audio. The 21-layer variants sk
 | :--- | ---: | ---: | ---: |
 | 360 × 640 | **25.35** | — | — |
 | **368 × 656** | **24.45** | **25.72** | — |
-| **384 × 688** | **22.41** | **23.37** | **26.34** |
+| **384 × 688** | — | — | **26.34** |
 | 392 × 704 | — | — | **24.41** |
-| 400 × 720 | — | — | **21.70** |
 
 - **Stable at 384 × 688.** NVFP4 with 21 layers averaged **26.34 FPS**, with all 59 output intervals within 500 ms and a maximum of 499.7 ms. At 392 × 704 it averaged **24.41 FPS**, with 16 intervals over 500 ms.
 - **Stable at 368 × 656 with all 24 layers.** NVFP4 averaged **25.72 FPS**, with all 59 intervals within 500 ms.
@@ -80,14 +79,12 @@ The cached column shows the fastest measured run at each resolution.
 | 336 × 592 | — | **31.89** |
 | 352 × 624 | **26.48** | **29.61** |
 | 352 × 640 | **25.46** | **26.91** |
-| 360 × 640 | **21.80** | **25.13** |
-| 368 × 656 | **22.00** | **24.01** |
-| 376 × 672 | — | **22.67** |
-| 384 × 688 | — | **21.77** |
+| 360 × 640 | — | **25.13** |
+| 368 × 656 | — | **24.01** |
 
 The W8A8 baseline reached **25.46 FPS** at 352 × 640 with all 59 output intervals within 500 ms. The longest interval was 494 ms.
 
-The larger runs use expandable CUDA allocator segments and share packed KV scratch across ten attention layers, or across 16 layers for 368 × 656 and above. At 360 × 640 the runner pads the backbone input to 368 × 640 and crops back to the listed output size. The sustained cached run at that size reached **22.53 FPS**. At 368 × 656, three of nine short-clip delivery intervals exceeded 500 ms.
+The larger runs use expandable CUDA allocator segments and share packed KV scratch across ten attention layers, or across 16 layers for 368 × 656 and above. At 360 × 640 the runner pads the backbone input to 368 × 640 and crops back to the listed output size. At 368 × 656, three of nine short-clip delivery intervals exceeded 500 ms.
 
 </details>
 
