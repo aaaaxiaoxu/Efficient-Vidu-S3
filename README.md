@@ -4,9 +4,9 @@
 
 Efficient Vidu S3 uses Rust scheduling, custom C++/CUDA kernels, and ×4 super-resolution to deliver real-time avatar video at **1152p on NVIDIA GB10** and **1344p on RTX 5090**. The runtime also supports backbone pruning and NVFP4 quantization.
 
-https://github.com/user-attachments/assets/d24e2bed-5dd9-40fa-be9c-893b90859f88
+https://github.com/user-attachments/assets/916977dd-248f-41a1-a41b-b43dcdcda95e
 
-*Six portrait dialogues comparing Vidu S3 with its official Refiner (left) and our pipeline with Real-ESRGAN General ×4 (right). FPS labels refer to prior benchmarks.*
+*Five portrait dialogues comparing Vidu S3 with its official Refiner (left) and our pipeline with Real-ESRGAN General ×4 (right). FPS labels refer to prior benchmarks.*
 
 ## Contributions
 
