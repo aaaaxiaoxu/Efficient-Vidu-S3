@@ -8,6 +8,18 @@ This project ports the GB10 Rust scheduler, CUDA Driver runtime, and C++/CUDA op
 - **Mixed-precision NVFP4.** In the BF16-preserving mode, the experimental adapter uses vLLM's CUTLASS backend to pack W8A8 projection weights into NVFP4 and quantize their activations at runtime. The original BF16 projections retain their precision. In a GB10 benchmark, 238 INT8 projections ran in NVFP4 and 51 BF16 projections were preserved. The default RTX 5090 launcher uses the validated W8A8 + BF16 configuration.
 - **Distilled video super-resolution.** The ×2 track targets distillation from FlashVSR v1.1 Full. The native ×4 track uses a lightweight Real-ESRGAN General student trained on RGB targets from FlashVSR+ Base. Public checkpoints and launcher integration for the two upscalers are pending. [FlashVSR v1.1](https://huggingface.co/JunhaoZhuang/FlashVSR-v1.1) · [FlashVSR+ Base](https://huggingface.co/ruchangyao/FlashVSR_plus)
 
+## Real-time benchmarks
+
+Each RTX 5090 benchmark starts from a Vidu frame with more than 147,456 pixels (288 × 512) and averages over 24 FPS end to end. The pipeline uses two-step Vidu S3 Avatar Mini (W8A8 + BF16, all 24 layers), LightVAE decode, and stock Real-ESRGAN General at native ×4 (FP16).
+
+| Vidu input (W × H) | Video output (W × H) | Clip | Driving audio | Frames | Wall time | Throughput (FPS) | First decodable segment |
+| :--- | :--- | ---: | :--- | ---: | ---: | ---: | ---: |
+| 320 × 568 | 1280 × 2272 | 30 s | New | 721 | 26.40 s | **27.31** | 2.28 s |
+| 320 × 568 | 1280 × 2272 | 30 s | Cached | 721 | 25.29 s | **28.51** | 0.88 s |
+| 320 × 568 | 1280 × 2272 | 5 s | Cached | 121 | 4.67 s | **25.89** | 0.93 s |
+
+Throughput is output frames divided by request wall time with the model already loaded. The measurement includes video generation, decoding, super-resolution, and encoding to fragmented MP4. New-audio requests also include audio conditioning. The output plays at 24 FPS.
+
 ## Build
 
 The tested environment uses Linux x86-64, an RTX 5090 with 32 GB of VRAM, CUDA Toolkit 12.8, Python 3.12, PyTorch 2.8.0+cu128, Triton 3.4.0, and Rust 1.85.1. Building requires a C++20-capable CUDA host compiler, a Rust toolchain, and an NVIDIA driver. Running inference requires FFmpeg with libx264 and AAC support.
