@@ -10,13 +10,13 @@ This project ports the GB10 Rust scheduler, CUDA Driver runtime, and C++/CUDA op
 
 ## Real-time benchmarks
 
-All measurements use one RTX 5090 and the full 24-layer Vidu S3 Avatar Mini with W8A8 + BF16. The tables cover portrait Vidu coarse outputs of 288 × 512 or larger. The super-resolution table lists sustained benchmarks at or above **24 FPS**. Dimensions are width × height.
+All measurements use one RTX 5090 and Vidu S3 Avatar Mini. The tables cover portrait Vidu coarse outputs of 288 × 512 or larger. The super-resolution table lists sustained benchmarks at or above **24 FPS**. Dimensions are width × height.
 
 Throughput is encoded frames divided by request wall time with the models already loaded. It includes generation, LightVAE decoding, any upscaling, and MP4 or fragmented MP4 encoding. New audio includes audio conditioning. Output playback is **24 FPS**.
 
 ### With super-resolution
 
-Each cell shows the fastest measured run for that configuration and audio cache state. These results use stock FP16 Real-ESRGAN General weights. For x2 output, the pipeline renders at x4 and then downsamples.
+Vidu uses W8A8 + BF16 with all 24 layers. Each cell shows the fastest measured run for that configuration and audio cache state. These results use stock FP16 Real-ESRGAN General weights. For x2 output, the pipeline renders at x4 and then downsamples.
 
 | Vidu Coarse Output | Vidu Denoising Steps | Ours Upscaler | Ours Output | Uncached Audio FPS | Cached Audio FPS |
 | :--- | ---: | :---: | :--- | ---: | ---: |
@@ -49,30 +49,31 @@ All rows start from 288 × 512 with two denoising steps and use Real-ESRGAN Gene
 
 ### Quantized two-step output without super-resolution
 
-Vidu generates portrait video at its native resolution in these tests. Throughput includes LightVAE decoding and MP4 encoding. The sweep uses cached audio after a warm-up at each size. The cached column shows the fastest measured run. For the larger sizes, the benchmark uses expandable CUDA allocator segments and shares packed KV scratch across selected attention layers. The model still uses W8A8 + BF16 and all 24 backbone layers.
+These two-step tests generate portrait video at its native resolution and include LightVAE decoding and MP4 encoding. Both quantization paths preserve the original BF16 projections. The 21-layer runs skip layers 17–19, using 1-based indexing. The NVFP4 and 21-layer results use sustained, 30-second uncached audio requests. The cached column shows the fastest measured run.
 
-| Ours Output | Uncached Audio FPS | Cached Audio FPS |
-| :--- | ---: | ---: |
-| 288 × 512 | — | **42.98** |
-| 304 × 544 | — | **38.75** |
-| 320 × 568 | — | **34.08** |
-| 336 × 592 | — | **31.89** |
-| 352 × 624 | **26.48** | **29.61** |
-| **352 × 640** | **25.46** | **26.91** |
+| Ours Output | W8A8 · 24 layers<br>Uncached FPS | W8A8 · 24 layers<br>Cached FPS | W8A8 · 21 layers<br>Uncached FPS | NVFP4 · 24 layers<br>Uncached FPS | NVFP4 · 21 layers<br>Uncached FPS |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| 288 × 512 | — | **42.98** | — | — | — |
+| 304 × 544 | — | **38.75** | — | — | — |
+| 320 × 568 | — | **34.08** | — | — | — |
+| 336 × 592 | — | **31.89** | — | — | — |
+| 352 × 624 | **26.48** | **29.61** | — | — | — |
+| 352 × 640 | **25.46** | **26.91** | — | — | — |
+| 360 × 640 | **21.80** | **25.13** | **25.35** | — | — |
+| 368 × 656 | **22.00** | **24.01** | **24.45** | **25.72** | — |
+| 376 × 672 | — | **22.67** | — | — | — |
+| **384 × 688** | — | **21.77** | **22.41** | **23.37** | **26.34** |
+| 392 × 704 | — | — | — | — | **24.41** |
+| 400 × 720 | — | — | — | — | **21.70** |
 
-**352 × 640 was the largest portrait size verified at 24 FPS on a sustained request.** The new-audio run encoded 721 frames in 28.31 s. All 59 gaps between raw-frame writes were under 500 ms, with a maximum of 494 ms.
+- **Highest resolution with stable delivery.** NVFP4 with 21 layers reached **26.34 FPS** at **384 × 688**. All 59 output intervals stayed within 500 ms, with a maximum of 499.7 ms. At 392 × 704, it averaged **24.41 FPS** and 16 of 59 intervals exceeded 500 ms.
+- **Highest resolution with all 24 layers and stable delivery.** NVFP4 reached **25.72 FPS** at **368 × 656**, with all 59 intervals within 500 ms. The 24-layer W8A8 baseline reached **25.46 FPS** at 352 × 640 and kept all 59 intervals within 500 ms, with a maximum of 494 ms.
+- **Quality at 384 × 688.** The 21-layer run executed 208 NVFP4 projections and preserved 45 BF16 projections. On the same clip, its SSIM against the 24-layer NVFP4 run was 0.867.
 
 <details>
-<summary>Higher-resolution checks</summary>
+<summary>24-layer W8A8 benchmark notes</summary>
 
-| Ours Output | Uncached Audio FPS | Cached Audio FPS |
-| :--- | ---: | ---: |
-| 360 × 640 | **21.80** | **25.13** |
-| 368 × 656 | **22.00** | **24.01** |
-| 376 × 672 | — | **22.67** |
-| 384 × 688 | — | **21.77** |
-
-At 360 × 640, the sustained cached run reached **22.53 FPS**. The runner pads the backbone input to 368 × 640 and crops back to the listed output size. At 368 × 656, three of the nine 5-second delivery gaps exceeded 500 ms. The 368 × 656 and higher checks share KV scratch across 16 layers. The other larger sizes share it across ten layers.
+The larger runs use expandable CUDA allocator segments and share packed KV scratch across ten attention layers, or across 16 layers for 368 × 656 and above. At 360 × 640 the runner pads the backbone input to 368 × 640 and crops back to the listed output size. The sustained cached run at that size reached **22.53 FPS**. At 368 × 656, three of nine short-clip delivery intervals exceeded 500 ms.
 
 </details>
 
