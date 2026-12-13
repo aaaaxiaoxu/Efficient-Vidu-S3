@@ -2,6 +2,12 @@
 
 This project ports the GB10 Rust scheduler, CUDA Driver runtime, and C++/CUDA operators to the NVIDIA RTX 5090 (SM120). Rust manages the persistent worker, GPU queues, and KV cache memory. Python and PyTorch handle Avatar Mini model loading, audio conditioning, and LightVAE. The default configuration uses Avatar Mini's INT8 W8A8 weights, keeps BF16 layers at their original precision, and runs all 24 layers.
 
+## Contributions
+
+- **Rust scheduling and C++/CUDA kernels.** Rust keeps the inference worker resident and uses two CUDA streams and events to overlap denoising the next video chunk with LightVAE decoding of the current chunk. It also owns and reuses GPU memory for the attention KV cache. Custom C++/CUDA kernels handle groupwise INT8 activation quantization, fused SwiGLU and quantization, KV packing with rotary embeddings, and tiled INT8 Tensor Core matrix multiplication.
+- **Mixed-precision NVFP4.** In the BF16-preserving mode, the experimental adapter uses vLLM's CUTLASS backend to pack W8A8 projection weights into NVFP4 and quantize their activations at runtime. The original BF16 projections retain their precision. In a GB10 benchmark, 238 INT8 projections ran in NVFP4 and 51 BF16 projections were preserved. The default RTX 5090 launcher uses the validated W8A8 + BF16 configuration.
+- **Distilled video super-resolution.** The ×2 track targets distillation from FlashVSR v1.1 Full. The native ×4 track uses a lightweight Real-ESRGAN General student trained on RGB targets from FlashVSR+ Base. Public checkpoints and launcher integration for the two upscalers are pending. [FlashVSR v1.1](https://huggingface.co/JunhaoZhuang/FlashVSR-v1.1) · [FlashVSR+ Base](https://huggingface.co/ruchangyao/FlashVSR_plus)
+
 ## Build
 
 The tested environment uses Linux x86-64, an RTX 5090 with 32 GB of VRAM, CUDA Toolkit 12.8, Python 3.12, PyTorch 2.8.0+cu128, Triton 3.4.0, and Rust 1.85.1. Building requires a C++20-capable CUDA host compiler, a Rust toolchain, and an NVIDIA driver. Running inference requires FFmpeg with libx264 and AAC support.
