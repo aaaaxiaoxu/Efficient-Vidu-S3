@@ -179,7 +179,11 @@ def avatar_frames(args, audio_ref, speech, timings, report):
 
 def write_avatar_watermark(path, width):
     # The ARM ffmpeg wheel has overlay but not drawtext. Keep the upstream disclosure on exports.
-    font = ImageFont.truetype("DejaVuSans.ttf", max(18, width // 32))
+    size = max(18, width // 32)
+    try:
+        font = ImageFont.truetype("DejaVuSans.ttf", size)
+    except OSError:
+        font = ImageFont.load_default(size=size)
     label = "AI-generated"
     x0, y0, x1, y1 = font.getbbox(label)
     tile = Image.new("RGBA", (x1 - x0 + 4, y1 - y0 + 4))

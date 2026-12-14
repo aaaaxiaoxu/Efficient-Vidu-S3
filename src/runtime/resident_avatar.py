@@ -242,13 +242,21 @@ class ResidentAvatar:
         return chunks in (8, 10, 60)
 
     def configure_request(self, name, mode, kernel, chunks, drop=""):
-        if self.session is not None or not name.isascii() or not name.replace("-", "").replace("_", "").isalnum():
-            raise ValueError("Expected idle worker and a simple run id")
+        if not name.isascii() or not name.replace("-", "").replace("_", "").isalnum():
+            raise ValueError("Expected a simple run id")
+        if not self.supports_chunk_count(chunks):
+            raise ValueError("Unsupported chunk count")
+        return self.configure_kernel(mode, kernel, drop)
+
+    def configure_kernel(self, mode, kernel, drop=""):
+        """Configure an idle worker even when the live audio length is not yet known."""
+        if self.session is not None:
+            raise ValueError("Expected an idle worker")
         if mode not in ("serial", "stream", "overlap", "native") or kernel not in (
             "original", "tuned", "cpp", "cpp_kv", "cpp_fast", "cpp_turbo", "cpp_turbo_triton", "cpp_reuse",
             "cpp_tiles", "cpp_graph", "cpp_nvfp4", "cpp_nvfp4_fused", "cpp_nvfp4_keepbf16",
-        ) or not self.supports_chunk_count(chunks):
-            raise ValueError("Unsupported mode, kernel, or chunk count")
+        ):
+            raise ValueError("Unsupported mode or kernel")
         fp4 = kernel in ("cpp_nvfp4", "cpp_nvfp4_fused", "cpp_nvfp4_keepbf16")
         if self.sr_scale and mode != "native":
             raise ValueError("Super-resolution requires the native media queue")
