@@ -46,7 +46,6 @@ bash start.sh --share --share-minutes 30
 
 - **Keep the API key on the server.** Never paste it into the browser or commit `.env`. The public relay carries call traffic, and anyone with the link and access code can use your GPU and paid quota. Keep both private. Ctrl+C stops the server and relay early.
 - **Prefer a private connection?** Run `bash start.sh --no-share` instead. The printed `Local URL` is on the GPU host. For a remote server, run `ssh -N -L 127.0.0.1:7860:127.0.0.1:7860 user@your-server` on your laptop, then open `http://127.0.0.1:7860/` there. Replace the host and ports as needed.
-- **Recording a demo?** Capture the browser window with both microphone and system audio enabled. This records both sides of the conversation and the transcript without showing the terminal or credentials.
 
 For other DashScope regions, a custom HTTPS domain or optional WebRTC, see the [Studio guide](studio/README.md). The default uses one browser-facing port for the page, microphone, transcripts and H.264/AAC playback; it does not require TURN or UDP.
 
@@ -56,8 +55,6 @@ For other DashScope regions, a custom HTTPS domain or optional WebRTC, see the [
 在自己的 RTX 5090 服务器上执行第 1 步，按[权重目录](#model-weights)准备好模型。安装脚本不会下载权重。在服务器的 `.env` 中填写权重根目录的绝对路径和自己的百炼 Key，再运行第 3 步的两条命令。
 
 在手机或电脑浏览器打开终端打印的 **Public URL**，不要打开服务器的 `localhost`。在「访问口令」里填 **Temporary access code**，不是百炼 Key。点击「开始通话」并允许使用麦克风，等「正在聆听」出现再说话。通话使用你的百炼额度，临时链接验证成功后 30 分钟自动关闭。
-
-录制完整交互时，选择浏览器窗口，同时录制**麦克风**和**系统声音**，这样能保留你的提问、数字人的回答和网页字幕。录制时不要把终端里的口令或 Key 拍进去。
 
 </details>
 
