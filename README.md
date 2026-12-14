@@ -293,7 +293,7 @@ Both exclude model loading. The two performance tables below use **one RTX 5090*
 
 ### With native ×4 super-resolution
 
-With all 24 layers and W8A8 + BF16, **1152 × 2048** output reached **27.17 FPS at three steps** and **33.87 FPS at two**. These measurements used stock FP16 Real-ESRGAN General, not the distilled TinySR4x checkpoint.
+With all 24 layers and W8A8 + BF16, **1152 × 2048** output reached **27.17 FPS at three steps** and **33.87 FPS at two**. These measurements used stock FP16 Real-ESRGAN General.
 
 | Backbone output | Final output | 3 steps (FPS) | 2 steps (FPS) |
 | :--- | :--- | ---: | ---: |
@@ -324,7 +324,7 @@ At 384 × 688, the 21-layer model used 208 NVFP4 and 45 BF16 projections. Its SS
 - **Rust scheduling.** The runtime overlaps denoising and LightVAE decoding on two CUDA streams with up to two chunks in flight. It reuses GPU memory for the attention KV cache. GB10 adds a third stream for framewise super-resolution.
 - **C++ and CUDA kernels.** Custom kernels handle groupwise INT8 activation quantization, fused SwiGLU and quantization, KV packing with rotary embeddings, and tiled INT8 Tensor Core matrix multiplication.
 - **Mixed precision and pruning.** The vLLM/CUTLASS adapter packs W8A8 projection weights into NVFP4 and quantizes input activations at runtime. GB10 converts 238 projections and retains 51 in BF16. No separate NVFP4 checkpoint is needed. Residual RMS measurements informed the [RTX 5090 layer-skipping experiments](#quantized-two-step-output-without-super-resolution).
-- **Distilled super-resolution.** [TinySR4x](https://huggingface.co/yunfengWu/Efficient-Vidu-s3) upscales individual RGB frames. Training started from Real-ESRGAN General and used FlashVSR v1.1 Full in the later distillation stage. Inference needs no teacher model.
+- **Native ×4 super-resolution.** TinySR4x upscales decoded RGB frames as Vidu generates them. It turns a 288 × 512 portrait into 1152 × 2048 output. [TinySR4x weights](https://huggingface.co/yunfengWu/Efficient-Vidu-s3)
 
 <details>
 <summary>Pruning analysis: residual RMS for all 24 backbone blocks</summary>
