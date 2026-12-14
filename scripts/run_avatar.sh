@@ -64,10 +64,10 @@ if [[ -n "$drop_layers" && ! "$drop_layers" =~ ^([1-9]|1[0-9]|2[0-3])(,([1-9]|1[
     printf '%s must be a comma-separated list of layers 1 through 23\n' '--drop-layers' >&2
     exit 2
 fi
-case "$chunks" in
-    8|10|60) ;;
-    *) printf 'CHUNKS must be 8, 10 or 60\n' >&2; exit 2 ;;
-esac
+if [[ ! "$chunks" =~ ^([7-9]|1[0-6]|60)$ ]]; then
+    printf 'CHUNKS must be 7 through 16, or 60\n' >&2
+    exit 2
+fi
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 runtime="$repo/src/runtime"

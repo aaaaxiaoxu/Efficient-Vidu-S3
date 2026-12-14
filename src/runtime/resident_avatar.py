@@ -239,7 +239,7 @@ class ResidentAvatar:
         self.sr_scale = scale
 
     def supports_chunk_count(self, chunks):
-        return chunks in (8, 10, 60)
+        return 7 <= chunks <= 16 or chunks == 60
 
     def configure_request(self, name, mode, kernel, chunks, drop=""):
         if not name.isascii() or not name.replace("-", "").replace("_", "").isalnum():

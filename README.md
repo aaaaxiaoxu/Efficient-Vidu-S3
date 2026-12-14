@@ -132,7 +132,7 @@ The GB10 reference run used G9450 (SHA-256 `d73e832442ff55674bd511058d83b41423cd
 
 Run commands from the repository root. Use the [model files](#model-weights), a reference image (`portrait.png`), speech (`speech.wav`) and a UTF-8 prompt (`prompt.txt`). Choose a fresh output directory for each run.
 
-Both launchers accept **4, 5 or 30 seconds** of speech (8, 10 or 60 half-second chunks). The default is 5 seconds. Shorter audio is padded with silence; longer audio is rejected. The portrait occupies the first frame, so 5 seconds of speech produces 121 frames at 24 fps.
+The RTX 5090 launcher accepts **3.5 to 8 seconds** in half-second increments (7 to 16 chunks), or **30 seconds** (60 chunks). GB10 accepts **4, 5 or 30 seconds**. The default is 5 seconds for both. Shorter audio is padded with silence; longer audio is rejected. The portrait occupies the first frame, so 5 seconds of speech produces 121 frames at 24 fps.
 
 ### Build (RTX 5090)
 
@@ -196,6 +196,19 @@ VIDU_SR_WEIGHTS=weights/tiny_sr4x.safetensors \
 Check `timings.json` for the applied schedule, skipped layers and NVFP4 execution counts.
 
 </details>
+
+### Run a project-page case (RTX 5090)
+
+The [13 bundled dialogue cases](examples/cases.json) use the original portraits, driving audio and prompts from the [project page](https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/). The launcher chooses the original clip length and runs at 288 × 512 with three denoising steps. It defaults to Golden hour (`atrium`).
+
+After building the RTX 5090 runtime, list the presets or run a case by ID:
+
+```bash
+python3 scripts/run_example.py --list
+python3 scripts/run_example.py --case p17_zh1 --weights weights
+```
+
+This writes `runs/p17_zh1/avatar/avatar_lr.mp4`. Set `VIDU_SR_WEIGHTS=weights/tiny_sr4x.safetensors` to render the ×4 output with the same input, or pass `--output` to choose a fresh run directory.
 
 ### GB10 generation and super-resolution
 
