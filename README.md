@@ -8,7 +8,7 @@
   <a href="https://www.modelscope.cn/models/WillWu111/Efficient-Vidu-s3"><img src="https://img.shields.io/badge/ModelScope-Weights-624AFF?style=flat" alt="ModelScope Weights"></a>
 </p>
 
-https://github.com/user-attachments/assets/13faf669-1869-4d3b-a187-00f6e6153fd2
+https://github.com/user-attachments/assets/6b2f0cf5-d9b1-40a7-be6e-a0b4c8115adf
 
 *Nine dialogues comparing the official Vidu S3 Refiner (left) and our Real-ESRGAN General ×4 pipeline (right). The FPS labels refer to earlier generation benchmarks. [Compare all 13 scenes](https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/).*
 
