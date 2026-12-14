@@ -29,6 +29,7 @@ const videos = [lead, other];
 const wipe = get("wipe");
 const seek = get("seek");
 const weights = get("weights");
+const picker = get("picker");
 const busy = player.querySelector(".buffer");
 const captions = get("subtitles");
 const transcript = get("transcript");
@@ -62,6 +63,7 @@ let onScreen = true;
 const items = scenes.map((scene, i) => {
   const poster = document.createElement("button");
   const img = new Image();
+  img.loading = "lazy";
   img.src = "./media/" + scene.id + "-general.jpg";
   img.alt = scene.name;
   img.draggable = false;
@@ -72,11 +74,18 @@ const items = scenes.map((scene, i) => {
   poster.onclick = () => select(i);
   get("rail").append(poster);
 
-  const dot = document.createElement("button");
-  dot.setAttribute("aria-label", scene.name);
-  dot.onclick = () => select(i);
-  get("steps").append(dot);
-  return { poster, dot };
+  const choice = document.createElement("button");
+  const thumbnail = img.cloneNode();
+  thumbnail.alt = "";
+  const label = document.createElement("span");
+  label.textContent = scene.name;
+  choice.append(thumbnail, label);
+  choice.onclick = () => {
+    select(i);
+    picker.close();
+  };
+  get("steps").append(choice);
+  return { poster, choice };
 });
 
 function setSplit() {
@@ -192,7 +201,7 @@ function update() {
   stop();
   player.classList.toggle("playing", wantsPlay);
   get("play").setAttribute("aria-label", wantsPlay ? "Pause" : "Play");
-  if (!wantsPlay || scrubbing || document.hidden || !onScreen) return;
+  if (!wantsPlay || scrubbing || document.hidden || picker.open || !onScreen) return;
   if (position >= length - .02) displayTime(0);
   for (const v of videos) v.preload = "auto";
   align();
@@ -218,14 +227,15 @@ function select(i, retry = false) {
   displayTime(0);
 
   const half = Math.floor(scenes.length / 2);
-  items.forEach(({poster, dot}, index) => {
+  items.forEach(({poster, choice}, index) => {
     const offset = wrap(index - i + half) - half;
-    // A portrait wrapping across the ends of the reel must not cross the player.
-    const jump = Math.abs(+poster.dataset.pos - offset) > half;
+    // The reel has two neighboring portraits on each side, regardless of library size.
+    poster.hidden = Math.abs(offset) > 2;
+    const jump = Math.abs(+poster.dataset.pos - offset) > 2;
     poster.style.transition = jump ? "none" : "";
     poster.dataset.pos = offset;
     poster.disabled = index === i;
-    dot.setAttribute("aria-pressed", index === i);
+    choice.setAttribute("aria-pressed", index === i);
   });
 
   for (const v of videos) {
@@ -240,6 +250,15 @@ function select(i, retry = false) {
 
 get("prev").onclick = () => select(wrap(selected - 1));
 get("next").onclick = () => select(wrap(selected + 1));
+get("browse").onclick = () => {
+  stop();
+  picker.showModal();
+  items[selected].choice.focus();
+};
+get("close-picker").onclick = () => picker.close();
+picker.onclick = event => { if (event.target === picker) picker.close(); };
+picker.onclose = update;
+
 let swipeStart;
 get("rail").addEventListener("touchstart", e => { swipeStart = e.touches[0]; }, { passive: true });
 get("rail").addEventListener("touchend", e => {
@@ -304,6 +323,7 @@ document.addEventListener("click", event => {
   if (!weights.contains(event.target)) weights.open = false;
 });
 document.addEventListener("keydown", event => {
+  if (picker.open) return;
   if (event.key === "Escape") {
     if (weights.open) weights.querySelector("summary").focus();
     weights.open = false;
