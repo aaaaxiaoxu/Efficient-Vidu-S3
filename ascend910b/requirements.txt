@@ -1,0 +1,5 @@
+# Install with --no-deps in the documented AArch64 vLLM-Omni image.
+sglang==1.0.0 --hash=sha256:c5578649fe2bf628cfc566886a53af5464b964cb42cacfdd4e8fe3580a38b6d2
+addict==2.4.0 --hash=sha256:249bb56bbfd3cdc2a004ea0ff4c2b6ddc84d53bc2194761636eb314d5cfa5dfc
+pynvml==13.0.1 --hash=sha256:e2b20e0a501eeec951e2455b7ab444759cf048e0e13a57b08049fa2775266aa8
+pybase64==1.5.3 --hash=sha256:1219a5c43545e0983ae76fbe43feecb4482d681652e71438e1404e21f66f33e1
