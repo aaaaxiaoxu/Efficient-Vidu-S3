@@ -333,9 +333,11 @@ h1 em { font-style: normal; color: var(--accent); }
   background: var(--base); min-height: 65px;
 }
 #picker-title { font-size: 1.25rem; margin: 0; }
+#close-picker::after { inset: calc(100% + 4px) 0 auto auto; transform: none; }
 #steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 #steps button {
   display: grid; grid-template-rows: auto 1fr; gap: 7px; border: 1px solid var(--line);
+  scroll-margin-top: 70px;
   border-radius: 7px; padding: 4px 4px 8px; font-size: .84rem; font-weight: 550;
 }
 #steps img { width: 100%; aspect-ratio: 5 / 4; object-fit: cover; object-position: 50% 35%; border-radius: 4px; }
