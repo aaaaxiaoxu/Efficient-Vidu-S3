@@ -1,0 +1,1 @@
+Ideas: KPage https://arxiv.org/pdf/2610.28096 . This is an independent Ascend implementation, not the authors' CUDA implementation. Ascend C attention foundation is derived from the task-local block_sparse_attention source; original CANN license is retained in source directories. Logical VSA KV64 semantics and compressed/gated branch are retained.
