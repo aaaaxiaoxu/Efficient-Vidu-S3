@@ -25,9 +25,11 @@ https://github.com/user-attachments/assets/916977dd-248f-41a1-a41b-b43dcdcda95e
 
 ## Studio quick start
 
-Run Studio on **your GPU server** and talk to the avatar from a phone or laptop. The server runs all 24 Avatar Mini blocks with three denoising steps and the original W8A8 + BF16 weights. TinySR4x upscales 288 × 512 to 1152 × 2048. Qwen Omni handles the voice conversation using your DashScope account.
+Studio uses Qwen Omni for conversation and Vidu S3 Avatar Mini for video. It runs all 24 layers in three steps with W8A8 + BF16 weights, then upscales 288 × 512 to 1152 × 2048 with TinySR4x.
 
-**1. Install on the RTX 5090 server.** Start with the [Linux and CUDA prerequisites](#build-rtx-5090), at least 28 GiB of free GPU memory, Git, Python 3.12 with venv, and Node.js 22.12+ with npm. Keep `ffmpeg` on your `PATH` for both installation and startup. The installer builds the runtime and web client; you do not need to repeat the manual build below.
+On the GPU server, use the [RTX 5090 build environment](#build-rtx-5090) with **28 GiB of free GPU memory**, Python 3.12 with `venv`, Git, Node.js 22.12+ and npm. Keep `ffmpeg` on your `PATH`.
+
+**1. Install Studio.** The installer builds the runtime and web client. Skip the manual build below.
 
 ```bash
 git clone https://github.com/aaaaxiaoxu/Efficient-Vidu-S3.git
@@ -37,45 +39,69 @@ cp -n .env.example .env
 chmod 600 .env
 ```
 
-**2. Configure the server.** Prepare the [model weights](#model-weights) separately, including `tiny_sr4x.safetensors`. In `.env`, replace both placeholders. Point `MODEL_PATH` at the directory containing `vidu/`, not a single checkpoint. Use a DashScope key with realtime model access and available quota.
+**2. Configure the server.** Download the [model weights](#model-weights) separately. Set these values in `.env`:
 
 ```dotenv
 MODEL_PATH=/absolute/path/to/weights
 DASHSCOPE_API_KEY=your_key
 ```
 
-**3. Start a 30-minute session.** The first command checks files and configuration, not your account balance or authentication. The second loads the models and requests a temporary HTTPS link. Omit `--share-minutes 30` to run without a Studio timer.
+`MODEL_PATH` must point to the directory containing `vidu/` and `tiny_sr4x.safetensors`. Use a DashScope key with realtime model access and available quota.
+
+**3. Check the installation and start a call.**
 
 ```bash
 bash start.sh --check
 bash start.sh --share --share-minutes 30
 ```
 
-**4. Open the call on your phone or laptop.** Wait for `Public URL` in the server terminal. Open that URL, enter the **Temporary access code** under **访问口令**, click **开始通话** (Start call) and allow microphone access. Wait for **正在聆听** (Listening), then speak. Ask a follow-up in the same call, or click **打断** to interrupt. Click **结束通话** to hang up.
+`--check` validates local files and settings without loading the models or testing the key. The second command starts Studio and prints a temporary HTTPS link. The 30-minute timer starts after link verification. Omit `--share-minutes 30` to run until stopped.
 
-- **Keep the API key on the server.** Never paste it into the browser or commit `.env`. The public relay carries call traffic, and anyone with the link and access code can use your GPU and paid quota. Keep both private. Ctrl+C stops the server and relay early.
-- **Prefer a private connection?** Run `bash start.sh --no-share` instead. The printed `Local URL` is on the GPU host. For a remote server, run `ssh -N -L 127.0.0.1:7860:127.0.0.1:7860 user@your-server` on your laptop, then open `http://127.0.0.1:7860/` there. Replace the host and ports as needed.
+**4. Connect from a phone or laptop.** Open the **Public URL** printed in the terminal. Enter the **Temporary access code** in **访问口令**, click **开始通话** and allow microphone access. Speak when you see **正在聆听**. You can interrupt with **打断** or hang up with **结束通话**.
 
-For other DashScope regions, a custom HTTPS domain or optional WebRTC, see the [Studio guide](studio/README.md). The default uses one browser-facing port for the page, microphone, transcripts and H.264/AAC playback; it does not require TURN or UDP.
+> [!IMPORTANT]
+> Keep the DashScope key on the server, never in the browser or in Git. The relay carries call traffic. Anyone with the link and access code can use your GPU and paid quota. Press Ctrl+C to stop Studio and the relay.
 
 <details>
 <summary>中文操作说明</summary>
 
-在自己的 RTX 5090 服务器上执行第 1 步，按[权重目录](#model-weights)准备好模型。安装脚本不会下载权重。在服务器的 `.env` 中填写权重根目录的绝对路径和自己的百炼 Key，再运行第 3 步的两条命令。
+在 RTX 5090 服务器上运行第 1 步的安装命令，另行准备[模型权重](#model-weights)。在服务器的 `.env` 中填写权重根目录的绝对路径和百炼 API Key，再执行第 3 步的检查和启动命令。
 
-在手机或电脑浏览器打开终端打印的 **Public URL**，不要打开服务器的 `localhost`。在「访问口令」里填 **Temporary access code**，不是百炼 Key。点击「开始通话」并允许使用麦克风，等「正在聆听」出现再说话。通话使用你的百炼额度，临时链接验证成功后 30 分钟自动关闭。
+在手机或电脑上打开终端打印的 **Public URL**，用 **Temporary access code** 填写「访问口令」，不要填写百炼 Key。点击「开始通话」并允许使用麦克风，等「正在聆听」出现后再说话。通话会消耗百炼额度。上面的示例在链接验证通过 30 分钟后自动关闭。
 
 </details>
 
+<details>
+<summary>Private access over SSH</summary>
+
+Run `bash start.sh --no-share` on the GPU host instead of the share command. For a remote host, run this on your laptop, replacing the server name and ports as needed:
+
+```bash
+ssh -N -L 127.0.0.1:7860:127.0.0.1:7860 user@your-server
+```
+
+Open [localhost:7860](http://127.0.0.1:7860/) on your laptop. This is a private tunnel, not a public link.
+
+</details>
+
+The default WebSocket transport uses one browser-facing port and needs neither TURN nor UDP. See the [Studio guide](studio/README.md) for other regions, custom domains and optional WebRTC.
+
 ## Model weights
 
-### Vidu S3 Avatar Mini
+Studio and both batch launchers share these files. Use `weights/` as the root or symlink existing files into it. The build scripts do not download weights.
 
-Download the Avatar Mini quantized backbone, Audio VAE, and LightVAE decoder from the official Vidu S3 model repository. [ModelScope](https://modelscope.cn/models/GensPI/Vidu-S3) · [Hugging Face](https://huggingface.co/GensPI/Vidu-S3)
+| Component | Path under `weights/` | Source |
+| :--- | :--- | :--- |
+| Vidu S3 Avatar Mini | `vidu/avatar-mini/backbone/quantized/`<br>`vidu/audio_vae/`<br>`vidu/lightvae/decoder.safetensors` | [Hugging Face](https://huggingface.co/GensPI/Vidu-S3) · [ModelScope](https://modelscope.cn/models/GensPI/Vidu-S3) |
+| Text encoder | `t5gemma/` | [T5Gemma](https://huggingface.co/google/t5gemma-9b-9b-prefixlm-it) |
+| Video VAE | `Wan2.2_VAE.pth` | [Wan 2.2 VAE](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B) |
+| Speech encoder | `wav2vec2/` | [wav2vec2](https://huggingface.co/facebook/wav2vec2-base-960h) |
+| TinySR4x | `tiny_sr4x.safetensors` | [Hugging Face](https://huggingface.co/yunfengWu/Efficient-Vidu-s3) · [ModelScope](https://www.modelscope.cn/models/WillWu111/Efficient-Vidu-s3) |
 
-Download the other three model components from their official repositories. [T5Gemma](https://huggingface.co/google/t5gemma-9b-9b-prefixlm-it) · [Wan 2.2 VAE](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B) · [wav2vec2](https://huggingface.co/facebook/wav2vec2-base-960h)
+**TinySR4x** is required for Studio, GB10 and the push-to-talk benchmark. On RTX 5090, batch generation can skip it for native output. The [standalone upscaler](#upscale-a-video-from-an-existing-vidu-pipeline) needs only this checkpoint.
 
-Arrange the model files as shown below. You can also symlink to existing local weight directories.
+<details>
+<summary>Expected directory tree and GB10 reference checksum</summary>
 
 ```text
 weights/
@@ -89,13 +115,11 @@ weights/
     └── lightvae/decoder.safetensors
 ```
 
-The complete official T5Gemma directory works as downloaded. If you reuse a four-shard encoder-only cache, keep its matching `model.safetensors.index.json` and tokenizer files.
+Use the complete T5Gemma directory. If you reuse a four-shard encoder-only cache, include its matching `model.safetensors.index.json` and tokenizer files.
 
-### tiny-sr4x
+The GB10 reference run used G9450 (SHA-256 `d73e832442ff55674bd511058d83b41423cd9ce75a1e28d24aa7d7b37c3eea56`). The loader checks the model structure and runs TinySR4x in FP16. See `sr_sha256` in `timings.json` for the checkpoint used in your run.
 
-Download `tiny_sr4x.safetensors` and place it in `weights/`. [Hugging Face](https://huggingface.co/yunfengWu/Efficient-Vidu-s3) · [ModelScope](https://www.modelscope.cn/models/WillWu111/Efficient-Vidu-s3)
-
-The GB10 reference uses G9450 (SHA-256 `d73e832442ff55674bd511058d83b41423cd9ce75a1e28d24aa7d7b37c3eea56`). The checkpoint is loaded strictly and run in FP16. The measured weight digest is saved in `timings.json`.
+</details>
 
 ## Batch generation
 
