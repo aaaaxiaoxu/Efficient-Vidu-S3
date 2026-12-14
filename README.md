@@ -28,7 +28,7 @@ https://github.com/user-attachments/assets/6b2f0cf5-d9b1-40a7-be6e-a0b4c8115adf
 
 ## Studio quick start
 
-https://github.com/user-attachments/assets/4f49b47d-73b3-4d44-b81d-15a456e347ac
+https://github.com/user-attachments/assets/76c96d69-9f25-4af6-b910-6bbc721f4585
 
 Studio uses Qwen Omni for conversation and Vidu S3 Avatar Mini for video. It runs all 24 layers in three steps with W8A8 + BF16 weights, then upscales 288 × 512 to 1152 × 2048 with TinySR4x.
 
