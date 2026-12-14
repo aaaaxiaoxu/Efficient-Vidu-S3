@@ -4,7 +4,7 @@ One Ascend 910B3, one portrait and one recorded speech file. This is a standalon
 offline video pipeline, not a voice agent or a network streaming service. It does
 not install into the RTX 5090 or GB10 environments, change their launchers, or
 deploy anything to the gallery. The only shared runtime import is the existing
-[TinySR4x architecture](../src/runtime/tiny_sr4x.py).
+[TinySR4x architecture](../runtime/tiny_sr4x.py).
 
 | `--backend` | Order after the DiT | Width x height |
 | --- | --- | --- |
@@ -36,11 +36,11 @@ requirements or CUDA wheels in this environment.
 # Source the toolkit's set_env.sh if ASCEND_HOME_PATH isn't set.
 export ASCEND_RT_VISIBLE_DEVICES=0  # substitute your allocated physical card
 export OMP_NUM_THREADS=12 TASK_QUEUE_ENABLE=0
-bash ascend910b/setup.sh
+bash src/ascend910b/setup.sh
 ```
 
-The setup script builds five shared libraries in `ascend910b/build/lib/` and installs
-the extra AArch64 wheels under `ascend910b/.deps/python/` only. It checks out
+The setup script builds five shared libraries in `src/ascend910b/build/lib/` and installs
+the extra AArch64 wheels under `src/ascend910b/.deps/python/` only. It checks out
 [the pinned Vidu sources](https://github.com/shengshu-ai/Vidu-S3/tree/c03189aacaf4aed85d3cb26ef35ddae150c3086f)
 for the causal decoder in its own `.deps/` directory. To work offline, set
 `VIDU_UPSTREAM_DIR` to an absolute path to that checkout for **both** setup and
@@ -50,7 +50,7 @@ logical NPU 0 of the visible device set; it does not evict or reserve devices.
 
 ## Weights
 
-Reuse the [repository weight layout](../README.md#model-weights). No weights,
+Reuse the [repository weight layout](../../README.md#model-weights). No weights,
 cached embeddings, binary libraries, private paths or example recordings are
 part of this backend.
 
@@ -87,8 +87,8 @@ Prepare one cached T5Gemma embedding per prompt. The separate process exits
 before the video model is loaded.
 
 ```bash
-python3 ascend910b/encode_prompt.py weights cache/ascend-prompt.safetensors
-python3 ascend910b/run.py weights portrait.png speech.wav runs/ascend-demo \
+python3 src/ascend910b/encode_prompt.py weights cache/ascend-prompt.safetensors
+python3 src/ascend910b/run.py weights portrait.png speech.wav runs/ascend-demo \
   --prompt-cache cache/ascend-prompt.safetensors --verify
 ```
 
@@ -112,7 +112,7 @@ are reused between requests. The warm-up uses the full recording for audio
 conditioning to prepare the same operator shapes.
 
 ```bash
-python3 ascend910b/run.py weights portrait.png speech30.wav runs/ascend-bench \
+python3 src/ascend910b/run.py weights portrait.png speech30.wav runs/ascend-bench \
   --prompt-cache cache/ascend-prompt.safetensors --backend tinysr \
   --chunks 60 --warmup-chunks 8 --repeat 3 --verify
 ```

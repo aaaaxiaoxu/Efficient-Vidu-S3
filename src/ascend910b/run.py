@@ -63,11 +63,11 @@ def main():
     os.environ["HF_HUB_OFFLINE"] = "1"
     upstream = Path(os.environ.get("VIDU_UPSTREAM_DIR", HERE / ".deps" / "Vidu-S3"))
     if not (upstream / "engine/video_vae/wvae").is_dir() or not (HERE / ".deps/python/sglang").is_dir():
-        raise SystemExit("Missing Ascend dependencies. Run bash ascend910b/setup.sh first.")
+        raise SystemExit("Missing Ascend dependencies. Run bash src/ascend910b/setup.sh first.")
     sys.path[:0] = [
         str(HERE / ".deps/python"),
         str(upstream / "engine/video_vae"),
-        str(HERE.parent / "src/runtime"),
+        str(HERE.parent / "runtime"),
     ]
     import torch
     import torch_npu
