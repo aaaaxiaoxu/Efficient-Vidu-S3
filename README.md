@@ -1,6 +1,6 @@
 <h1 align="center">Efficient Vidu S3</h1>
 
-<p align="center">Real-time talking avatars with Vidu S3 Avatar Mini on NVIDIA RTX 5090 and GB10</p>
+<p align="center">Real-time Vidu S3 Avatar Mini inference with Rust and CUDA on NVIDIA RTX 5090 and GB10</p>
 
 <p align="center">
   <a href="https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/"><img src="https://img.shields.io/badge/Project%20Page-Video%20Comparisons-E1FD09?style=flat&amp;logo=github&amp;logoColor=white" alt="Project Page: Video Comparisons"></a>
@@ -10,16 +10,17 @@
 
 https://github.com/user-attachments/assets/916977dd-248f-41a1-a41b-b43dcdcda95e
 
-*Five dialogues: official Vidu S3 Refiner on the left, Real-ESRGAN General ×4 on the right. The FPS labels show generation speed, not playback speed. [Compare all 13 scenes](https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/).*
+*Five dialogues: official Vidu S3 Refiner on the left, Real-ESRGAN General ×4 on the right. The FPS labels come from earlier generation benchmarks, not the playback rate. [Compare all 13 scenes](https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/).*
 
 ## Start here
 
 | Goal | Hardware | Entry point |
 | :--- | :--- | :--- |
 | Talk to an avatar from a phone or laptop | RTX 5090 server | [Studio quick start](#studio-quick-start) · Qwen Omni via DashScope |
-| Render a portrait and speech to MP4 | RTX 5090 | [Build](#build-rtx-5090) → [Run](#run-rtx-5090) · optional TinySR4x |
-| Render a portrait and speech to MP4 | GB10 | [GB10 launcher](#gb10-generation-and-super-resolution) · fused TinySR4x |
+| Make an MP4 from a portrait and speech | RTX 5090 | [Build](#build-rtx-5090) → [Run](#run-rtx-5090) · optional TinySR4x |
+| Make an MP4 from a portrait and speech | GB10 | [GB10 launcher](#gb10-generation-and-super-resolution) · fused TinySR4x |
 | Upscale an existing MP4 | CUDA GPU | [Standalone upscaler](#upscale-a-video-from-an-existing-vidu-pipeline) · TinySR4x only |
+| Test a single push-to-talk turn | RTX 5090 | [Browser benchmark](#browser-voice-interaction) · fixed reply or speech services |
 
 [Model weights](#model-weights) · [Benchmarks](#real-time-benchmarks) · [Contributions](#contributions) · [Source layout](#source-layout)
 
@@ -27,7 +28,7 @@ https://github.com/user-attachments/assets/916977dd-248f-41a1-a41b-b43dcdcda95e
 
 Studio uses Qwen Omni for conversation and Vidu S3 Avatar Mini for video. It runs all 24 layers in three steps with W8A8 + BF16 weights, then upscales 288 × 512 to 1152 × 2048 with TinySR4x.
 
-On the GPU server, use the [RTX 5090 build environment](#build-rtx-5090) with **28 GiB of free GPU memory**, Python 3.12 with `venv`, Git, Node.js 22.12+ and npm. Keep `ffmpeg` on your `PATH`.
+**Before you start:** check the [RTX 5090 prerequisites](#build-rtx-5090). Studio needs at least **28 GiB of free VRAM**, Git, Python 3.12 with `venv`, Node.js 22.12+ and npm. Keep `ffmpeg` on your `PATH`.
 
 **1. Install Studio.** The installer builds the runtime and web client. Skip the manual build below.
 
@@ -48,7 +49,7 @@ DASHSCOPE_API_KEY=your_key
 
 `MODEL_PATH` must point to the directory containing `vidu/` and `tiny_sr4x.safetensors`. Use a DashScope key with realtime model access and available quota.
 
-**3. Check the installation and start a call.**
+**3. Check the installation and start Studio.**
 
 ```bash
 bash start.sh --check
@@ -57,7 +58,9 @@ bash start.sh --share --share-minutes 30
 
 `--check` validates local files and settings without loading the models or testing the key. The second command starts Studio and prints a temporary HTTPS link. The 30-minute timer starts after link verification. Omit `--share-minutes 30` to run until stopped.
 
-**4. Connect from a phone or laptop.** Open the **Public URL** printed in the terminal. Enter the **Temporary access code** in **访问口令**, click **开始通话** and allow microphone access. Speak when you see **正在聆听**. You can interrupt with **打断** or hang up with **结束通话**.
+**4. Join from a phone or laptop.** Open the **Public URL** printed in the terminal and enter the **Temporary access code** in **访问口令**. Choose a voice and use the [included portrait](studio/portrait.md) or an authorized photo.
+
+Click **开始通话** (Start call), allow microphone access and speak when you see **正在聆听** (Listening). Ask follow-up questions in the same call. Use **打断** to interrupt or **结束通话** to hang up.
 
 > [!IMPORTANT]
 > Keep the DashScope key on the server, never in the browser or in Git. The relay carries call traffic. Anyone with the link and access code can use your GPU and paid quota. Press Ctrl+C to stop Studio and the relay.
@@ -84,7 +87,7 @@ Open [localhost:7860](http://127.0.0.1:7860/) on your laptop. This is a private 
 
 </details>
 
-The default WebSocket transport uses one browser-facing port and needs neither TURN nor UDP. See the [Studio guide](studio/README.md) for other regions, custom domains and optional WebRTC.
+The default WebSocket transport uses one browser-facing port and needs neither TURN nor UDP. See the [Studio guide](studio/README.md) for DashScope regions, custom domains and optional WebRTC.
 
 ## Model weights
 
@@ -125,7 +128,7 @@ The GB10 reference run used G9450 (SHA-256 `d73e832442ff55674bd511058d83b41423cd
 
 Run commands from the repository root. Use the [model files](#model-weights), a reference image (`portrait.png`), speech (`speech.wav`) and a UTF-8 prompt (`prompt.txt`). Choose a fresh output directory for each run.
 
-Both launchers default to **5 seconds** of speech. Each chunk is 0.5 seconds: `8`, `10` and `60` chunks accept up to 4, 5 and 30 seconds respectively. Shorter audio is padded with silence; longer audio is rejected.
+Both launchers accept **4, 5 or 30 seconds** of speech (8, 10 or 60 half-second chunks). The default is 5 seconds. Shorter audio is padded with silence; longer audio is rejected. The portrait occupies the first frame, so 5 seconds of speech produces 121 frames at 24 fps.
 
 ### Build (RTX 5090)
 
@@ -192,7 +195,7 @@ Check `timings.json` for the applied schedule, skipped layers and NVFP4 executio
 
 ### GB10 generation and super-resolution
 
-The GB10 launcher uses **204 × 458, two steps, 24 layers and mixed NVFP4/BF16**. It always runs FP16 TinySR4x for **816 × 1832** output.
+GB10 uses 24 layers, two steps and mixed NVFP4/BF16. FP16 TinySR4x upscales **204 × 458 → 816 × 1832**.
 
 Use Linux aarch64, an SM121-capable CUDA toolkit, Python 3.12 with development headers, Rust, DejaVu Sans and FFmpeg with libx264/AAC. The launcher checks for **42 GiB of available unified memory** before loading.
 
@@ -286,7 +289,7 @@ Playback is **24 fps**. The launchers time different parts of a request. Their F
 | RTX 5090 | `frames / wall_s` | Audio conditioning for new audio, generation, LightVAE, optional upscaling and MP4 encoding |
 | GB10 | `runs.fused.fps` | After warm-up: prefill, backbone, LightVAE, TinySR4x and RGB8 readback. Excludes audio preparation and encoding |
 
-Both exclude model loading. The tables below use **one RTX 5090** and uncached audio. Dimensions are **width × height**.
+Both exclude model loading. The two performance tables below use **one RTX 5090** and uncached audio. Dimensions are **width × height**.
 
 ### With native ×4 super-resolution
 
