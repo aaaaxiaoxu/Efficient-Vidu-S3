@@ -1,4 +1,6 @@
-# Vidu S3 Avatar Mini · Real-Time Rust Runtime on GB10 and RTX 5090
+<h1 align="center">Efficient Vidu S3</h1>
+
+<p align="center">Real-time talking avatars with Vidu S3 Avatar Mini on NVIDIA RTX 5090 and GB10</p>
 
 <p align="center">
   <a href="https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/"><img src="https://img.shields.io/badge/Project%20Page-Video%20Comparisons-E1FD09?style=flat&amp;logo=github&amp;logoColor=white" alt="Project Page: Video Comparisons"></a>
@@ -6,13 +8,20 @@
   <a href="https://www.modelscope.cn/models/WillWu111/Efficient-Vidu-s3"><img src="https://img.shields.io/badge/ModelScope-Weights-624AFF?style=flat" alt="ModelScope Weights"></a>
 </p>
 
-Efficient Vidu S3 uses Rust scheduling, custom C++/CUDA kernels, and native ×4 super-resolution. The [GB10 path](#gb10-generation-and-super-resolution) targets **204 × 458 → 816 × 1832** with two denoising steps. The [RTX 5090 benchmarks](#real-time-benchmarks) cover outputs up to **1344 × 2368**. These paths share model weights, not binaries or timing boundaries.
-
-**[Start a live avatar call on RTX 5090](#studio-quick-start)** · [Model weights](#model-weights) · [GB10 launcher](#gb10-generation-and-super-resolution)
-
 https://github.com/user-attachments/assets/916977dd-248f-41a1-a41b-b43dcdcda95e
 
-*Five portrait dialogues comparing Vidu S3 with its official Refiner (left) and our pipeline with Real-ESRGAN General ×4 (right). FPS labels refer to prior benchmarks.*
+*Five dialogues: official Vidu S3 Refiner on the left, Real-ESRGAN General ×4 on the right. The FPS labels show generation speed, not playback speed. [Compare all 13 scenes](https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/).*
+
+## Start here
+
+| Goal | Hardware | Entry point |
+| :--- | :--- | :--- |
+| Talk to an avatar from a phone or laptop | RTX 5090 server | [Studio quick start](#studio-quick-start) · Qwen Omni via DashScope |
+| Render a portrait and speech to MP4 | RTX 5090 | [Build](#build-rtx-5090) → [Run](#run-rtx-5090) · optional TinySR4x |
+| Render a portrait and speech to MP4 | GB10 | [GB10 launcher](#gb10-generation-and-super-resolution) · fused TinySR4x |
+| Upscale an existing MP4 | CUDA GPU | [Standalone upscaler](#upscale-a-video-from-an-existing-vidu-pipeline) · TinySR4x only |
+
+[Model weights](#model-weights) · [Benchmarks](#real-time-benchmarks) · [Contributions](#contributions) · [Source layout](#source-layout)
 
 ## Studio quick start
 
@@ -58,127 +67,6 @@ For other DashScope regions, a custom HTTPS domain or optional WebRTC, see the [
 
 </details>
 
-## Contributions
-
-- **Rust scheduling and C++/CUDA kernels.** Rust coordinates denoising and LightVAE decoding on two streams, with up to two chunks in flight. The GB10 build adds a third stream for framewise TinySR4x. Rust also owns and reuses GPU memory for the attention KV cache. Custom C++/CUDA kernels handle groupwise INT8 activation quantization, fused SwiGLU and quantization, KV packing with rotary embeddings, and tiled INT8 Tensor Core matrix multiplication.
-- **Pruning and quantization.** We used relative residual RMS to shortlist backbone blocks for pruning. Skipping layers 17–19 (1-based) and using NVFP4 gave the highest resolution with stable delivery in our RTX 5090 sweep. The experimental vLLM/CUTLASS adapter packs W8A8 projection weights into NVFP4 and quantizes their activations at runtime, preserving the original BF16 projections. The GB10 benchmark ran 238 INT8 projections in NVFP4 and kept 51 in BF16. The default RTX 5090 launcher uses the validated W8A8 + BF16 configuration. [Native benchmarks](#quantized-two-step-output-without-super-resolution)
-- **Distilled ×4 video super-resolution.** [TinySR4x](https://huggingface.co/yunfengWu/Efficient-Vidu-s3) is a framewise RGB upscaler trained from Real-ESRGAN General with FlashVSR v1.1 Full in the later distillation stage. No teacher model is needed at inference.
-
-<details>
-<summary>Backbone layer norms</summary>
-
-We profiled the full 24-layer model on Ascend over 100 clips and 2,000 video solver calls. For each block with input `x` and output `y`, the relative residual RMS is `sqrt(sum((y - x)^2) / sum(x^2))`, pooled across calls and activation elements. Rank 1 has the smallest relative change. Bold block numbers mark the three layers skipped in the RTX 5090 benchmark.
-
-| Block (1-based) | Input RMS | Residual RMS | Relative residual RMS | Norm rank |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 0.9794 | 0.8242 | 84.157% | 24 |
-| 2 | 1.3778 | 0.9514 | 69.051% | 23 |
-| 3 | 1.8480 | 0.8310 | 44.965% | 22 |
-| 4 | 1.9339 | 0.6226 | 32.193% | 21 |
-| 5 | 2.2800 | 0.5150 | 22.589% | 17 |
-| 6 | 2.7349 | 0.5738 | 20.982% | 15 |
-| 7 | 3.2537 | 0.7266 | 22.332% | 16 |
-| 8 | 3.9276 | 0.9872 | 25.134% | 19 |
-| 9 | 4.8636 | 1.2491 | 25.683% | 20 |
-| 10 | 6.0643 | 1.4140 | 23.317% | 18 |
-| 11 | 7.4262 | 1.3806 | 18.591% | 14 |
-| 12 | 8.7339 | 1.2877 | 14.744% | 13 |
-| 13 | 9.9078 | 1.1269 | 11.373% | 12 |
-| 14 | 10.8648 | 1.1175 | 10.285% | 11 |
-| 15 | 11.7767 | 1.0029 | 8.516% | 7 |
-| 16 | 12.4683 | 0.9731 | 7.805% | 5 |
-| **17** | 13.0590 | 0.9825 | 7.523% | 4 |
-| **18** | 13.5399 | 0.9186 | 6.785% | 2 |
-| **19** | 13.8465 | 0.9197 | 6.642% | 1 |
-| 20 | 14.0865 | 0.9585 | 6.804% | 3 |
-| 21 | 14.2159 | 1.1473 | 8.070% | 6 |
-| 22 | 14.4981 | 1.2392 | 8.547% | 8 |
-| 23 | 14.7867 | 1.3456 | 9.100% | 10 |
-| 24 | 15.0806 | 1.3543 | 8.981% | 9 |
-
-</details>
-
-## Real-time benchmarks
-
-All measurements use one RTX 5090 and Vidu S3 Avatar Mini. The tables cover portrait Vidu coarse outputs of 288 × 512 or larger. The super-resolution table lists sustained benchmarks at or above **24 FPS**. Dimensions are width × height.
-
-Throughput is encoded frames divided by request wall time with the models already loaded. It includes generation, LightVAE decoding, any upscaling, and MP4 or fragmented MP4 encoding. New audio includes audio conditioning. Output playback is **24 FPS**.
-
-### With native ×4 super-resolution
-
-Vidu uses W8A8 + BF16 with all 24 layers. Each row reports the fastest measured run with uncached audio. These results use stock FP16 Real-ESRGAN General weights at the model's native ×4 scale.
-
-| Vidu Coarse Output | Vidu Denoising Steps | Upscale | Output | FPS |
-| :--- | ---: | :---: | :--- | ---: |
-| 288 × 512 | 2 | ×4 | 1152 × 2048 | **33.87** |
-| 288 × 512 | 3 | ×4 | 1152 × 2048 | **27.17** |
-| 304 × 528 | 2 | ×4 | 1216 × 2112 | **31.72** |
-| 304 × 528 | 3 | ×4 | 1216 × 2112 | **25.22** |
-| 320 × 568 | 2 | ×4 | 1280 × 2272 | **27.31** |
-| 336 × 592 | 2 | ×4 | 1344 × 2368 | **24.38** |
-
-### Quantized two-step output without super-resolution
-
-Vidu renders at the listed portrait resolution in two denoising steps. Throughput includes LightVAE decoding and MP4 encoding. Both precision modes preserve the original BF16 projections. The table shows runs averaging at least **24 FPS**.
-
-#### NVFP4 and layer skipping
-
-FPS measured on 30-second requests with uncached audio. The 21-layer variants skip layers 17–19 using 1-based indexing.
-
-| Ours Output | W8A8 · 21 layers | NVFP4 · 24 layers | NVFP4 · 21 layers |
-| :--- | ---: | ---: | ---: |
-| 360 × 640 | **25.35** | — | — |
-| **368 × 656** | **24.45** | **25.72** | — |
-| **384 × 688** | — | — | **26.34** |
-| 392 × 704 | — | — | **24.41** |
-
-- **Stable at 384 × 688.** NVFP4 with 21 layers averaged **26.34 FPS**, with all 59 output intervals within 500 ms and a maximum of 499.7 ms. At 392 × 704 it averaged **24.41 FPS**, with 16 intervals over 500 ms.
-- **Stable at 368 × 656 with all 24 layers.** NVFP4 averaged **25.72 FPS**, with all 59 intervals within 500 ms.
-- **Quality at 384 × 688.** The 21-layer run executed 208 NVFP4 projections and preserved 45 BF16 projections. Its SSIM against the 24-layer NVFP4 run on the same clip was 0.867.
-
-## GB10 generation and super-resolution
-
-The GB10 launcher runs **24 layers, two steps, 204 × 458**, with LightVAE and native FP16 TinySR4x. It uses the [same weights](#model-weights) as the RTX 5090 code. The 238 W8A8 projections are packed into NVFP4 in memory; their input activations are quantized at runtime. The 51 BF16 projections stay in BF16. There is no separate NVFP4 checkpoint.
-
-Use a Linux aarch64 environment with an SM121-capable CUDA toolkit, Python 3.12 and development headers, Rust, DejaVu Sans and FFmpeg with libx264/AAC. Start with compatible CUDA builds of PyTorch, Triton and vLLM **for GB10**, not the x86-64 wheels below. The tested stack used CUDA 13.0, torch 2.14.0, Triton 3.8.0, vLLM 0.35.0rc1.dev438+g3b3ffc977, cuDNN 9.24 and cuDNN frontend 1.34.0. The launcher checks for CUTLASS FP4 and fused SwiGLU packing before model loading.
-
-```bash
-python -m pip install -r requirements-gb10.txt
-./scripts/setup_upstream.sh
-./scripts/build.sh --gb10
-./scripts/run_gb10.sh weights portrait.png speech.wav prompt.txt runs/gb10
-```
-
-Use a fresh output directory. The default is 10 half-second chunks; `--chunks 8`, `10` and `60` accept up to 4, 5 and 30 seconds of speech. Shorter audio is padded; longer audio is rejected. The first frame is the portrait head. The launcher writes `avatar_tiny_sr4x.mp4` with audio and the AI-generated label, plus `resident_load.json` and `timings.json`. Encoding runs **after** the timed region. For a 30-second export, allow about 3 GiB for host RGB frames beyond the model working set.
-
-To compare generation alone, the existing PyTorch TinySR4x implementation and the fused path on the same inputs:
-
-```bash
-./scripts/run_gb10.sh weights portrait.png speech30.wav prompt.txt runs/gb10-ab \
-    --chunks 60 --benchmark-only --compare
-```
-
-`--benchmark-only` uses a bounded output ring instead of saving a video. `--compare` also measures isolated SR on the same generated frames and verifies the pre-SR RGB hashes. In `timings.json`, `runs.fused.fps` measures **prefill through the final host RGB8 frame**, after warm-up. This includes the backbone, LightVAE, framewise SR, packing and readback, not model loading, audio conditioning, encoding, playback or voice services. `ready_s` lists frame completion times; `min_preroll_s` estimates the initial buffer needed for this clip at 24 fps. These numbers are not browser or end-to-end streaming measurements.
-
-The GB10 build goes to `bin/gb10/`. Set `CUDA_HOME`, `LIBCUDA_DIR` (directory containing link-time `libcuda.so`), `PYTHON` or `RUSTC` if needed. Use the same `VIDU_BUILD_DIR` for build and run when overriding it. The launcher also honors `VIDU_UPSTREAM_DIR`, `VIDU_GPU_LOCK` and `VIDU_SR_WEIGHTS`.
-
-## Build (RTX 5090)
-
-The tested environment uses Linux x86-64, an RTX 5090 with 32 GB of VRAM, CUDA Toolkit 12.8, Python 3.12, PyTorch 2.8.0+cu128, Triton 3.4.0, and Rust 1.85.1. Building requires a C++20-capable CUDA host compiler, a Rust toolchain, and an NVIDIA driver. Running inference requires FFmpeg with libx264 and AAC support.
-
-```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu128
-python -m pip install -r requirements.txt
-./scripts/setup_upstream.sh
-./scripts/build.sh
-```
-
-`setup_upstream.sh` fetches a pinned revision of the official Vidu S3 source and applies the RTX 5090 compatibility changes. Use a clean virtual environment so the runtime selects the PyTorch SDPA fallback when `flash-attn` and `sageattention` are absent.
-
-`build.sh` builds the Rust dispatcher, the shared library for the CUDA Driver runtime, and the SM120 CUDA extension. Set `CUDA_HOME` to the CUDA Toolkit directory and `LIBCUDA_DIR` to the directory containing the link-time `libcuda.so`. The installed NVIDIA driver provides `libcuda.so.1` at runtime.
-
 ## Model weights
 
 ### Vidu S3 Avatar Mini
@@ -209,7 +97,26 @@ Download `tiny_sr4x.safetensors` and place it in `weights/`. [Hugging Face](http
 
 The GB10 reference uses G9450 (SHA-256 `d73e832442ff55674bd511058d83b41423cd9ce75a1e28d24aa7d7b37c3eea56`). The checkpoint is loaded strictly and run in FP16. The measured weight digest is saved in `timings.json`.
 
-## Run (RTX 5090)
+## Batch generation
+
+### Build (RTX 5090)
+
+The tested environment uses Linux x86-64, an RTX 5090 with 32 GB of VRAM, CUDA Toolkit 12.8, Python 3.12, PyTorch 2.8.0+cu128, Triton 3.4.0, and Rust 1.85.1. Building requires a C++20-capable CUDA host compiler, a Rust toolchain, and an NVIDIA driver. Running inference requires FFmpeg with libx264 and AAC support.
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install -r requirements.txt
+./scripts/setup_upstream.sh
+./scripts/build.sh
+```
+
+`setup_upstream.sh` fetches a pinned revision of the official Vidu S3 source and applies the RTX 5090 compatibility changes. Use a clean virtual environment so the runtime selects the PyTorch SDPA fallback when `flash-attn` and `sageattention` are absent.
+
+`build.sh` builds the Rust dispatcher, the shared library for the CUDA Driver runtime, and the SM120 CUDA extension. Set `CUDA_HOME` to the CUDA Toolkit directory and `LIBCUDA_DIR` to the directory containing the link-time `libcuda.so`. The installed NVIDIA driver provides `libcuda.so.1` at runtime.
+
+### Run (RTX 5090)
 
 Supply a reference portrait, a driving speech file, and a UTF-8 prompt file. The default uses **three denoising steps**, the official **W8A8 + BF16** weights, and **all 24 backbone layers**. Specify the dimensions as width × height. Use `288x512` for portrait or `512x288` for landscape.
 
@@ -223,7 +130,7 @@ The script writes a 24 FPS video to `runs/portrait/avatar/avatar_lr.mp4`. The ac
 
 Use `VIDU_UPSTREAM_DIR` and `VIDU_BUILD_DIR` to override the upstream source and build directories. Jobs sharing a GPU can use the same `VIDU_GPU_LOCK` file to run one at a time.
 
-### Generate a 1152 × 2048 portrait video
+#### Generate a 1152 × 2048 portrait video
 
 Use the same Avatar Mini weights, portrait, driving audio, and prompt as the low-resolution launcher. This command runs Vidu at **288 × 512** with three denoising steps and streams decoded RGB through TinySR4x before MP4 encoding.
 
@@ -234,7 +141,7 @@ VIDU_SR_WEIGHTS=weights/tiny_sr4x.safetensors \
 
 The resulting video with audio is at `runs/portrait_x4/avatar/avatar_tiny_sr4x.mp4`.
 
-### Choose steps, quantization, and pruning
+#### Choose steps, quantization, and pruning
 
 The batch and browser launchers accept the same three options. Each option can be set independently, with or without TinySR4x in the batch launcher.
 
@@ -261,6 +168,34 @@ VIDU_SR_WEIGHTS=weights/tiny_sr4x.safetensors \
 ```
 
 The timing report records the applied denoising schedule, active and skipped layers, and NVFP4 execution counts when enabled.
+
+### GB10 generation and super-resolution
+
+The GB10 launcher runs **24 layers, two steps, 204 × 458**, with LightVAE and native FP16 TinySR4x. It uses the [same weights](#model-weights) as the RTX 5090 code. The 238 W8A8 projections are packed into NVFP4 in memory; their input activations are quantized at runtime. The 51 BF16 projections stay in BF16. There is no separate NVFP4 checkpoint.
+
+Use a Linux aarch64 environment with an SM121-capable CUDA toolkit, Python 3.12 and development headers, Rust, DejaVu Sans and FFmpeg with libx264/AAC. Start with compatible CUDA builds of PyTorch, Triton and vLLM **for GB10**, not the x86-64 wheels above. The tested stack used CUDA 13.0, torch 2.14.0, Triton 3.8.0, vLLM 0.35.0rc1.dev438+g3b3ffc977, cuDNN 9.24 and cuDNN frontend 1.34.0. The launcher checks for CUTLASS FP4 and fused SwiGLU packing before model loading.
+
+```bash
+python -m pip install -r requirements-gb10.txt
+./scripts/setup_upstream.sh
+./scripts/build.sh --gb10
+./scripts/run_gb10.sh weights portrait.png speech.wav prompt.txt runs/gb10
+```
+
+Use a fresh output directory. The default is 10 half-second chunks; `--chunks 8`, `10` and `60` accept up to 4, 5 and 30 seconds of speech. Shorter audio is padded; longer audio is rejected. The first frame is the portrait head. The launcher writes `avatar_tiny_sr4x.mp4` with audio and the AI-generated label, plus `resident_load.json` and `timings.json`. Encoding runs **after** the timed region. For a 30-second export, allow about 3 GiB for host RGB frames beyond the model working set.
+
+To compare generation alone, the existing PyTorch TinySR4x implementation and the fused path on the same inputs:
+
+```bash
+./scripts/run_gb10.sh weights portrait.png speech30.wav prompt.txt runs/gb10-ab \
+    --chunks 60 --benchmark-only --compare
+```
+
+`--benchmark-only` uses a bounded output ring instead of saving a video. `--compare` also measures isolated SR on the same generated frames and verifies the pre-SR RGB hashes. In `timings.json`, `runs.fused.fps` measures **prefill through the final host RGB8 frame**, after warm-up. This includes the backbone, LightVAE, framewise SR, packing and readback, not model loading, audio conditioning, encoding, playback or voice services. `ready_s` lists frame completion times; `min_preroll_s` estimates the initial buffer needed for this clip at 24 fps. These numbers are not browser or end-to-end streaming measurements.
+
+The GB10 build goes to `bin/gb10/`. Set `CUDA_HOME`, `LIBCUDA_DIR` (directory containing link-time `libcuda.so`), `PYTHON` or `RUSTC` if needed. Use the same `VIDU_BUILD_DIR` for build and run when overriding it. The launcher also honors `VIDU_UPSTREAM_DIR`, `VIDU_GPU_LOCK` and `VIDU_SR_WEIGHTS`.
+
+## Other tools
 
 ### Upscale a video from an existing Vidu pipeline
 
@@ -303,7 +238,85 @@ printf '\n'
 
 Per-turn timings are saved under `runs/interaction_metrics/`. Set the same `VIDU_GPU_LOCK` path in the batch launcher and browser demo when they share a GPU.
 
-### Source layout
+## Real-time benchmarks
+
+All measurements use one RTX 5090 and Vidu S3 Avatar Mini. The tables cover portrait Vidu coarse outputs of 288 × 512 or larger. The super-resolution table lists sustained benchmarks at or above **24 FPS**. Dimensions are width × height.
+
+Throughput is encoded frames divided by request wall time with the models already loaded. It includes generation, LightVAE decoding, any upscaling, and MP4 or fragmented MP4 encoding. New audio includes audio conditioning. Output playback is **24 FPS**.
+
+### With native ×4 super-resolution
+
+Vidu uses W8A8 + BF16 with all 24 layers. Each row reports the fastest measured run with uncached audio. These results use stock FP16 Real-ESRGAN General weights at the model's native ×4 scale.
+
+| Vidu Coarse Output | Vidu Denoising Steps | Upscale | Output | FPS |
+| :--- | ---: | :---: | :--- | ---: |
+| 288 × 512 | 2 | ×4 | 1152 × 2048 | **33.87** |
+| 288 × 512 | 3 | ×4 | 1152 × 2048 | **27.17** |
+| 304 × 528 | 2 | ×4 | 1216 × 2112 | **31.72** |
+| 304 × 528 | 3 | ×4 | 1216 × 2112 | **25.22** |
+| 320 × 568 | 2 | ×4 | 1280 × 2272 | **27.31** |
+| 336 × 592 | 2 | ×4 | 1344 × 2368 | **24.38** |
+
+### Quantized two-step output without super-resolution
+
+Vidu renders at the listed portrait resolution in two denoising steps. Throughput includes LightVAE decoding and MP4 encoding. Both precision modes preserve the original BF16 projections. The table shows runs averaging at least **24 FPS**.
+
+#### NVFP4 and layer skipping
+
+FPS measured on 30-second requests with uncached audio. The 21-layer variants skip layers 17–19 using 1-based indexing.
+
+| Ours Output | W8A8 · 21 layers | NVFP4 · 24 layers | NVFP4 · 21 layers |
+| :--- | ---: | ---: | ---: |
+| 360 × 640 | **25.35** | — | — |
+| **368 × 656** | **24.45** | **25.72** | — |
+| **384 × 688** | — | — | **26.34** |
+| 392 × 704 | — | — | **24.41** |
+
+- **Stable at 384 × 688.** NVFP4 with 21 layers averaged **26.34 FPS**, with all 59 output intervals within 500 ms and a maximum of 499.7 ms. At 392 × 704 it averaged **24.41 FPS**, with 16 intervals over 500 ms.
+- **Stable at 368 × 656 with all 24 layers.** NVFP4 averaged **25.72 FPS**, with all 59 intervals within 500 ms.
+- **Quality at 384 × 688.** The 21-layer run executed 208 NVFP4 projections and preserved 45 BF16 projections. Its SSIM against the 24-layer NVFP4 run on the same clip was 0.867.
+
+## Contributions
+
+- **Rust scheduling and C++/CUDA kernels.** Rust coordinates denoising and LightVAE decoding on two streams, with up to two chunks in flight. The GB10 build adds a third stream for framewise TinySR4x. Rust also owns and reuses GPU memory for the attention KV cache. Custom C++/CUDA kernels handle groupwise INT8 activation quantization, fused SwiGLU and quantization, KV packing with rotary embeddings, and tiled INT8 Tensor Core matrix multiplication.
+- **Pruning and quantization.** We used relative residual RMS to shortlist backbone blocks for pruning. Skipping layers 17–19 (1-based) and using NVFP4 gave the highest resolution with stable delivery in our RTX 5090 sweep. The experimental vLLM/CUTLASS adapter packs W8A8 projection weights into NVFP4 and quantizes their activations at runtime, preserving the original BF16 projections. The GB10 benchmark ran 238 INT8 projections in NVFP4 and kept 51 in BF16. The default RTX 5090 launcher uses the validated W8A8 + BF16 configuration. [Native benchmarks](#quantized-two-step-output-without-super-resolution)
+- **Distilled ×4 video super-resolution.** [TinySR4x](https://huggingface.co/yunfengWu/Efficient-Vidu-s3) is a framewise RGB upscaler trained from Real-ESRGAN General with FlashVSR v1.1 Full in the later distillation stage. No teacher model is needed at inference.
+
+<details>
+<summary>Backbone layer norms</summary>
+
+We profiled the full 24-layer model on Ascend over 100 clips and 2,000 video solver calls. For each block with input `x` and output `y`, the relative residual RMS is `sqrt(sum((y - x)^2) / sum(x^2))`, pooled across calls and activation elements. Rank 1 has the smallest relative change. Bold block numbers mark the three layers skipped in the RTX 5090 benchmark.
+
+| Block (1-based) | Input RMS | Residual RMS | Relative residual RMS | Norm rank |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.9794 | 0.8242 | 84.157% | 24 |
+| 2 | 1.3778 | 0.9514 | 69.051% | 23 |
+| 3 | 1.8480 | 0.8310 | 44.965% | 22 |
+| 4 | 1.9339 | 0.6226 | 32.193% | 21 |
+| 5 | 2.2800 | 0.5150 | 22.589% | 17 |
+| 6 | 2.7349 | 0.5738 | 20.982% | 15 |
+| 7 | 3.2537 | 0.7266 | 22.332% | 16 |
+| 8 | 3.9276 | 0.9872 | 25.134% | 19 |
+| 9 | 4.8636 | 1.2491 | 25.683% | 20 |
+| 10 | 6.0643 | 1.4140 | 23.317% | 18 |
+| 11 | 7.4262 | 1.3806 | 18.591% | 14 |
+| 12 | 8.7339 | 1.2877 | 14.744% | 13 |
+| 13 | 9.9078 | 1.1269 | 11.373% | 12 |
+| 14 | 10.8648 | 1.1175 | 10.285% | 11 |
+| 15 | 11.7767 | 1.0029 | 8.516% | 7 |
+| 16 | 12.4683 | 0.9731 | 7.805% | 5 |
+| **17** | 13.0590 | 0.9825 | 7.523% | 4 |
+| **18** | 13.5399 | 0.9186 | 6.785% | 2 |
+| **19** | 13.8465 | 0.9197 | 6.642% | 1 |
+| 20 | 14.0865 | 0.9585 | 6.804% | 3 |
+| 21 | 14.2159 | 1.1473 | 8.070% | 6 |
+| 22 | 14.4981 | 1.2392 | 8.547% | 8 |
+| 23 | 14.7867 | 1.3456 | 9.100% | 10 |
+| 24 | 15.0806 | 1.3543 | 8.981% | 9 |
+
+</details>
+
+## Source layout
 
 ```text
 src/
