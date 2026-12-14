@@ -2,8 +2,8 @@
 
 <p align="center">
   <a href="https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/"><img src="https://img.shields.io/badge/Project%20Page-Video%20Comparisons-E1FD09?style=flat&amp;logo=github&amp;logoColor=white" alt="Project Page: Video Comparisons"></a>
-  <a href="https://huggingface.co/yunfengWu/tiny-sr4x"><img src="https://img.shields.io/badge/Hugging%20Face-Weights-FFD21E?style=flat&amp;logo=huggingface&amp;logoColor=FFD21E" alt="Hugging Face Weights"></a>
-  <a href="https://www.modelscope.cn/models/WillWu111/tiny-sr4x"><img src="https://img.shields.io/badge/ModelScope-Weights-624AFF?style=flat" alt="ModelScope Weights"></a>
+  <a href="https://huggingface.co/yunfengWu/Efficient-Vidu-s3"><img src="https://img.shields.io/badge/Hugging%20Face-Weights-FFD21E?style=flat&amp;logo=huggingface&amp;logoColor=FFD21E" alt="Hugging Face Weights"></a>
+  <a href="https://www.modelscope.cn/models/WillWu111/Efficient-Vidu-s3"><img src="https://img.shields.io/badge/ModelScope-Weights-624AFF?style=flat" alt="ModelScope Weights"></a>
 </p>
 
 Efficient Vidu S3 uses Rust scheduling, custom C++/CUDA kernels, and native ×4 super-resolution. The [GB10 path](#gb10-generation-and-super-resolution) targets **204 × 458 → 816 × 1832** with two denoising steps. The [RTX 5090 benchmarks](#real-time-benchmarks) cover outputs up to **1344 × 2368**. These paths share model weights, not binaries or timing boundaries.
@@ -62,7 +62,7 @@ For other DashScope regions, a custom HTTPS domain or optional WebRTC, see the [
 
 - **Rust scheduling and C++/CUDA kernels.** Rust coordinates denoising and LightVAE decoding on two streams, with up to two chunks in flight. The GB10 build adds a third stream for framewise TinySR4x. Rust also owns and reuses GPU memory for the attention KV cache. Custom C++/CUDA kernels handle groupwise INT8 activation quantization, fused SwiGLU and quantization, KV packing with rotary embeddings, and tiled INT8 Tensor Core matrix multiplication.
 - **Pruning and quantization.** We used relative residual RMS to shortlist backbone blocks for pruning. Skipping layers 17–19 (1-based) and using NVFP4 gave the highest resolution with stable delivery in our RTX 5090 sweep. The experimental vLLM/CUTLASS adapter packs W8A8 projection weights into NVFP4 and quantizes their activations at runtime, preserving the original BF16 projections. The GB10 benchmark ran 238 INT8 projections in NVFP4 and kept 51 in BF16. The default RTX 5090 launcher uses the validated W8A8 + BF16 configuration. [Native benchmarks](#quantized-two-step-output-without-super-resolution)
-- **Distilled ×4 video super-resolution.** [TinySR4x](https://huggingface.co/yunfengWu/tiny-sr4x) is a framewise RGB upscaler trained from Real-ESRGAN General with FlashVSR v1.1 Full in the later distillation stage. No teacher model is needed at inference.
+- **Distilled ×4 video super-resolution.** [TinySR4x](https://huggingface.co/yunfengWu/Efficient-Vidu-s3) is a framewise RGB upscaler trained from Real-ESRGAN General with FlashVSR v1.1 Full in the later distillation stage. No teacher model is needed at inference.
 
 <details>
 <summary>Backbone layer norms</summary>
@@ -205,7 +205,7 @@ The complete official T5Gemma directory works as downloaded. If you reuse a four
 
 ### tiny-sr4x
 
-Download `tiny_sr4x.safetensors` and place it in `weights/`. [Hugging Face](https://huggingface.co/yunfengWu/tiny-sr4x) · [ModelScope](https://www.modelscope.cn/models/WillWu111/tiny-sr4x)
+Download `tiny_sr4x.safetensors` and place it in `weights/`. [Hugging Face](https://huggingface.co/yunfengWu/Efficient-Vidu-s3) · [ModelScope](https://www.modelscope.cn/models/WillWu111/Efficient-Vidu-s3)
 
 The GB10 reference uses G9450 (SHA-256 `d73e832442ff55674bd511058d83b41423cd9ce75a1e28d24aa7d7b37c3eea56`). The checkpoint is loaded strictly and run in FP16. The measured weight digest is saved in `timings.json`.
 
