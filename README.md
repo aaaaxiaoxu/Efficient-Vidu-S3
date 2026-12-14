@@ -8,6 +8,8 @@
 
 Efficient Vidu S3 uses Rust scheduling, custom C++/CUDA kernels, and native ×4 super-resolution. The [GB10 path](#gb10-generation-and-super-resolution) targets **204 × 458 → 816 × 1832** with two denoising steps. The [RTX 5090 benchmarks](#real-time-benchmarks) cover outputs up to **1344 × 2368**. These paths share model weights, not binaries or timing boundaries.
 
+**[Vidu S3 Studio: live browser calls on RTX 5090](studio/README.md)** · Use your own DashScope key and local weights. Run `bash install.sh`, configure `.env`, then `bash start.sh --share` for a temporary HTTPS link. Studio uses all 24 blocks, three steps and the original W8A8 + BF16 weights.
+
 https://github.com/user-attachments/assets/916977dd-248f-41a1-a41b-b43dcdcda95e
 
 *Five portrait dialogues comparing Vidu S3 with its official Refiner (left) and our pipeline with Real-ESRGAN General ×4 (right). FPS labels refer to prior benchmarks.*
@@ -225,6 +227,8 @@ python scripts/upscale_video.py coarse.mp4 enhanced.mp4 --sr-weights weights/tin
 ```
 
 ### Browser voice interaction
+
+For continuous voice conversation with Qwen Omni and a single browser-facing port, use [Studio](studio/README.md). The push-to-talk benchmark below is a separate application.
 
 Start the local push-to-talk demo with the same Vidu inputs and TinySR4x weights. A fixture reply lets you try playback and video generation before configuring a voice provider.
 
