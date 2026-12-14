@@ -18,6 +18,31 @@ const scenes = [
   { id: "sunroom", name: "Afternoon sun", frames: 145, lang: "zh", cues: [
     [0, "下午的阳光刚好照进来，"], [2.13, "我把窗户打开了，"],
     [3.75, "屋里一下子舒服多了。"], [5.75, ""]
+  ] },
+  { id: "p11_zh2", name: "Tree shade", frames: 121, lang: "zh", cues: [
+    [0, "入口那棵树今年长得特别快，"], [2.66, "已经够给半条街遮阴了。"], [4.8, ""]
+  ] },
+  { id: "p14_zh1", name: "Gallery arches", frames: 109, lang: "zh", cues: [
+    [0, "我刚发现，二楼也有展厅，"], [2.43, "咱们看完这里再上去吧。"], [4.34, ""]
+  ] },
+  { id: "p17_zh1", name: "Seaside", frames: 109, lang: "zh", cues: [
+    [0, "原来那条路修好了，"], [1.91, "我们这次可以直接走到海边。"]
+  ] },
+  { id: "p23_zh1", name: "Window light", frames: 121, lang: "zh", cues: [
+    [0, "我刚在窗边拍到一束特别好看的光，"], [3.08, "照片洗出来给你看。"], [4.9, ""]
+  ] },
+  { id: "p27_zh2", name: "Fresh tea", frames: 97, lang: "zh", cues: [
+    [0, "这杯茶刚泡好，"], [1.35, "再等一会儿，"], [2.24, "味道会更足。"], [3.75, ""]
+  ] },
+  { id: "p28_zh1", name: "Bag charm", frames: 121, lang: "zh", cues: [
+    [0, "我给那个小书包加了一个挂件，"], [2.7, "走路的时候会轻轻响。"], [4.85, ""]
+  ] },
+  { id: "p29_zh1", name: "Citrus coffee", frames: 121, lang: "zh", cues: [
+    [0, "这杯咖啡有一点柑橘味，"], [2.5, "放凉之后反而更明显。"], [4.72, ""]
+  ] },
+  { id: "p39_zh1", name: "Garden bloom", frames: 133, lang: "zh", cues: [
+    [0, "花园角落那朵花终于开了，"], [2.52, "我昨天经过的时候，"],
+    [4, "还是个花苞。"], [5.28, ""]
   ] }
 ];
 
