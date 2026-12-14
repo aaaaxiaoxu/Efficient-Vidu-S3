@@ -12,6 +12,8 @@ https://github.com/user-attachments/assets/6b2f0cf5-d9b1-40a7-be6e-a0b4c8115adf
 
 *Nine dialogues comparing the official Vidu S3 Refiner (left) and our Real-ESRGAN General ×4 pipeline (right). The FPS labels refer to earlier generation benchmarks. [Compare all 13 scenes](https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/).*
 
+![3×3 portrait crop comparison](assets/portrait_zoom_grid.png)
+
 ## Start here
 
 | Goal | Hardware | Entry point |
