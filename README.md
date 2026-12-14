@@ -123,9 +123,13 @@ The GB10 reference run used G9450 (SHA-256 `d73e832442ff55674bd511058d83b41423cd
 
 ## Batch generation
 
+Run commands from the repository root. Use the [model files](#model-weights), a reference image (`portrait.png`), speech (`speech.wav`) and a UTF-8 prompt (`prompt.txt`). Choose a fresh output directory for each run.
+
+Both launchers default to **5 seconds** of speech. Each chunk is 0.5 seconds: `8`, `10` and `60` chunks accept up to 4, 5 and 30 seconds respectively. Shorter audio is padded with silence; longer audio is rejected.
+
 ### Build (RTX 5090)
 
-The tested environment uses Linux x86-64, an RTX 5090 with 32 GB of VRAM, CUDA Toolkit 12.8, Python 3.12, PyTorch 2.8.0+cu128, Triton 3.4.0, and Rust 1.85.1. Building requires a C++20-capable CUDA host compiler, a Rust toolchain, and an NVIDIA driver. Running inference requires FFmpeg with libx264 and AAC support.
+Use Linux x86-64, an RTX 5090 (32 GB), an NVIDIA driver, CUDA Toolkit 12.8, a C++20 host compiler, Python 3.12, Rust and FFmpeg with libx264/AAC. The tested versions were PyTorch 2.8.0+cu128, Triton 3.4.0 and Rust 1.85.1.
 
 ```bash
 python3.12 -m venv .venv
@@ -136,54 +140,45 @@ python -m pip install -r requirements.txt
 ./scripts/build.sh
 ```
 
-`setup_upstream.sh` fetches a pinned revision of the official Vidu S3 source and applies the RTX 5090 compatibility changes. Use a clean virtual environment so the runtime selects the PyTorch SDPA fallback when `flash-attn` and `sageattention` are absent.
-
-`build.sh` builds the Rust dispatcher, the shared library for the CUDA Driver runtime, and the SM120 CUDA extension. Set `CUDA_HOME` to the CUDA Toolkit directory and `LIBCUDA_DIR` to the directory containing the link-time `libcuda.so`. The installed NVIDIA driver provides `libcuda.so.1` at runtime.
-
 ### Run (RTX 5090)
 
-Supply a reference portrait, a driving speech file, and a UTF-8 prompt file. The default uses **three denoising steps**, the official **W8A8 + BF16** weights, and **all 24 backbone layers**. Specify the dimensions as width × height. Use `288x512` for portrait or `512x288` for landscape.
+The default is **288 × 512, three steps, 24 layers, W8A8 + BF16**. Choose one of these outputs:
 
-Each chunk covers 0.5 seconds. The supported chunk counts are `8`, `10`, and `60`, corresponding to 4, 5, and 30 seconds. The runner pads shorter audio with silence and rejects audio longer than the selected duration.
+**Native resolution** → `runs/portrait/avatar/avatar_lr.mp4`
 
 ```bash
 ./scripts/run_avatar.sh weights portrait.png speech.wav prompt.txt runs/portrait
 ```
 
-The script writes a 24 FPS video to `runs/portrait/avatar/avatar_lr.mp4`. The accompanying `timings.json` records per-stage timings and GPU runtime metrics. Calculate processing throughput as `frames / wall_s`. The worker's initial load time is recorded separately in `resident_load.json`.
-
-Use `VIDU_UPSTREAM_DIR` and `VIDU_BUILD_DIR` to override the upstream source and build directories. Jobs sharing a GPU can use the same `VIDU_GPU_LOCK` file to run one at a time.
-
-#### Generate a 1152 × 2048 portrait video
-
-Use the same Avatar Mini weights, portrait, driving audio, and prompt as the low-resolution launcher. This command runs Vidu at **288 × 512** with three denoising steps and streams decoded RGB through TinySR4x before MP4 encoding.
+**TinySR4x, 1152 × 2048** → `runs/portrait_x4/avatar/avatar_tiny_sr4x.mp4`
 
 ```bash
 VIDU_SR_WEIGHTS=weights/tiny_sr4x.safetensors \
   ./scripts/run_avatar.sh weights portrait.png speech.wav prompt.txt runs/portrait_x4
 ```
 
-The resulting video with audio is at `runs/portrait_x4/avatar/avatar_tiny_sr4x.mp4`.
+The launcher writes per-stage metrics to `timings.json` alongside the video and model load times to `resident_load.json` in the run directory.
 
-#### Choose steps, quantization, and pruning
+<details>
+<summary>Resolution, duration, NVFP4 and layer skipping</summary>
 
-The batch and browser launchers accept the same three options. Each option can be set independently, with or without TinySR4x in the batch launcher.
+Append `[WIDTHxHEIGHT] [STEPS] [CHUNKS]` after the output directory. For example, `512x288 3 60` selects landscape, three steps and 30 seconds. Pass named options last.
 
-| Setting | Default | Optional setting |
+These flags work independently in `run_avatar.sh` and `run_interactive.sh`. They do not change Studio.
+
+| Setting | Default | Alternative |
 | :--- | :--- | :--- |
-| Denoising steps | `--steps 3` | `--steps 2` |
-| Backbone precision | `--quantization official` (official W8A8 + BF16) | `--quantization nvfp4` (convert W8A8 projections to NVFP4 and retain BF16 projections) |
-| Backbone layers | All 24 layers | `--drop-layers 17,18,19` (skip these one-based layers and run the remaining 21) |
+| Denoising | `--steps 3` | `--steps 2` |
+| Backbone | `--quantization official` | `--quantization nvfp4` |
+| Layers | All 24 | `--drop-layers 17,18,19` keeps 21 |
 
-The batch launcher still accepts the positional arguments `[WIDTHxHEIGHT] [STEPS] [CHUNKS]`. Pass named options after those arguments. To prune a custom set, pass distinct comma-separated layer numbers from 1 to 23.
-
-NVFP4 packs the official checkpoint at runtime and requires a vLLM build with native CUTLASS NVFP4 kernels. For the RTX 5090 CUDA 12.8 and PyTorch 2.8 setup above, install the optional dependency using the [vLLM CUDA 12.8 wheels](https://docs.vllm.ai/en/v0.10.2/getting_started/installation/gpu.html).
+Use distinct, comma-separated layer numbers from 1 to 23. NVFP4 requires native CUTLASS kernels. For the CUDA 12.8 build above, install the optional [vLLM dependency](https://docs.vllm.ai/en/v0.10.2/getting_started/installation/gpu.html):
 
 ```bash
 python -m pip install -r requirements.txt 'vllm==0.10.2' --extra-index-url https://download.pytorch.org/whl/cu128
 ```
 
-For example, this runs two steps with NVFP4 and skips layers 17–19 before ×4 upscaling.
+To combine all three options with TinySR4x:
 
 ```bash
 VIDU_SR_WEIGHTS=weights/tiny_sr4x.safetensors \
@@ -191,13 +186,17 @@ VIDU_SR_WEIGHTS=weights/tiny_sr4x.safetensors \
   --steps 2 --quantization nvfp4 --drop-layers 17,18,19
 ```
 
-The timing report records the applied denoising schedule, active and skipped layers, and NVFP4 execution counts when enabled.
+Check `timings.json` for the applied schedule, skipped layers and NVFP4 execution counts.
+
+</details>
 
 ### GB10 generation and super-resolution
 
-The GB10 launcher runs **24 layers, two steps, 204 × 458**, with LightVAE and native FP16 TinySR4x. It uses the [same weights](#model-weights) as the RTX 5090 code. The 238 W8A8 projections are packed into NVFP4 in memory; their input activations are quantized at runtime. The 51 BF16 projections stay in BF16. There is no separate NVFP4 checkpoint.
+The GB10 launcher uses **204 × 458, two steps, 24 layers and mixed NVFP4/BF16**. It always runs FP16 TinySR4x for **816 × 1832** output.
 
-Use a Linux aarch64 environment with an SM121-capable CUDA toolkit, Python 3.12 and development headers, Rust, DejaVu Sans and FFmpeg with libx264/AAC. Start with compatible CUDA builds of PyTorch, Triton and vLLM **for GB10**, not the x86-64 wheels above. The tested stack used CUDA 13.0, torch 2.14.0, Triton 3.8.0, vLLM 0.35.0rc1.dev438+g3b3ffc977, cuDNN 9.24 and cuDNN frontend 1.34.0. The launcher checks for CUTLASS FP4 and fused SwiGLU packing before model loading.
+Use Linux aarch64, an SM121-capable CUDA toolkit, Python 3.12 with development headers, Rust, DejaVu Sans and FFmpeg with libx264/AAC. The launcher checks for **42 GiB of available unified memory** before loading.
+
+Install GB10-compatible builds of PyTorch, Triton and vLLM first. **Do not use the RTX 5090 wheels or binaries.**
 
 ```bash
 python -m pip install -r requirements-gb10.txt
@@ -206,24 +205,37 @@ python -m pip install -r requirements-gb10.txt
 ./scripts/run_gb10.sh weights portrait.png speech.wav prompt.txt runs/gb10
 ```
 
-Use a fresh output directory. The default is 10 half-second chunks; `--chunks 8`, `10` and `60` accept up to 4, 5 and 30 seconds of speech. Shorter audio is padded; longer audio is rejected. The first frame is the portrait head. The launcher writes `avatar_tiny_sr4x.mp4` with audio and the AI-generated label, plus `resident_load.json` and `timings.json`. Encoding runs **after** the timed region. For a 30-second export, allow about 3 GiB for host RGB frames beyond the model working set.
+Output: `runs/gb10/avatar_tiny_sr4x.mp4` with audio and an AI-generated label, plus `resident_load.json` and `timings.json`. Use `--chunks 8`, `--chunks 10` or `--chunks 60` to set duration. For a 30-second export, allow about 3 GiB for host RGB frames in addition to the model. Encoding runs after the timed region.
 
-To compare generation alone, the existing PyTorch TinySR4x implementation and the fused path on the same inputs:
+<details>
+<summary>GB10: compare generation alone, PyTorch TinySR4x and fused TinySR4x</summary>
 
 ```bash
 ./scripts/run_gb10.sh weights portrait.png speech30.wav prompt.txt runs/gb10-ab \
     --chunks 60 --benchmark-only --compare
 ```
 
-`--benchmark-only` uses a bounded output ring instead of saving a video. `--compare` also measures isolated SR on the same generated frames and verifies the pre-SR RGB hashes. In `timings.json`, `runs.fused.fps` measures **prefill through the final host RGB8 frame**, after warm-up. This includes the backbone, LightVAE, framewise SR, packing and readback, not model loading, audio conditioning, encoding, playback or voice services. `ready_s` lists frame completion times; `min_preroll_s` estimates the initial buffer needed for this clip at 24 fps. These numbers are not browser or end-to-end streaming measurements.
+`--benchmark-only` keeps a bounded frame buffer and writes no video. `--compare` checks that all three runs use identical pre-upscale RGB frames and also times the two upscalers in isolation.
 
-The GB10 build goes to `bin/gb10/`. Set `CUDA_HOME`, `LIBCUDA_DIR` (directory containing link-time `libcuda.so`), `PYTHON` or `RUSTC` if needed. Use the same `VIDU_BUILD_DIR` for build and run when overriding it. The launcher also honors `VIDU_UPSTREAM_DIR`, `VIDU_GPU_LOCK` and `VIDU_SR_WEIGHTS`.
+In `timings.json`, `runs.fused.ready_s` lists frame completion times. `runs.fused.min_preroll_s` estimates the initial buffer needed to play this clip at 24 fps. See [timing definitions](#real-time-benchmarks) before comparing results.
+
+</details>
+
+<details>
+<summary>Build details and environment overrides for both GPUs</summary>
+
+- **RTX 5090:** `scripts/build.sh` builds the Rust dispatcher, CUDA driver runtime and SM120 extension in `bin/`. A clean virtual environment uses the PyTorch SDPA fallback when `flash-attn` and `sageattention` are absent.
+- **GB10:** `scripts/build.sh --gb10` targets SM121 in `bin/gb10/`. The tested stack used CUDA 13.0, PyTorch 2.14.0, Triton 3.8.0, vLLM `0.35.0rc1.dev438+g3b3ffc977`, cuDNN 9.24 and cuDNN frontend 1.34.0. The launcher checks for CUTLASS FP4 and fused SwiGLU packing.
+- **Paths:** `scripts/setup_upstream.sh` fetches a pinned Vidu S3 revision and applies [compatibility changes](scripts/adapt_upstream.py). Override `VIDU_UPSTREAM_DIR` or `VIDU_BUILD_DIR` consistently at build and run time. Set `CUDA_HOME`, `PYTHON`, `RUSTC` or `LIBCUDA_DIR` as needed. The last points to the directory containing link-time `libcuda.so`; the driver supplies `libcuda.so.1` at runtime.
+- **Launchers:** `VIDU_SR_WEIGHTS` specifies the TinySR4x checkpoint. To serialize jobs on one GPU, set `VIDU_GPU_LOCK` to the same lock file across launchers.
+
+</details>
 
 ## Other tools
 
 ### Upscale a video from an existing Vidu pipeline
 
-Pass a constant-frame-rate Vidu MP4 to the standalone upscaler. Use the coarse Vidu output as the input when you want to apply ×4 to the backbone resolution. The script preserves the video frame rate and copies the first audio stream.
+Use the [RTX 5090 Python dependencies](requirements.txt) with a CUDA build of PyTorch and FFmpeg. No Vidu backbone or Rust build is needed. Supply a constant-frame-rate MP4 and a new output path. TinySR4x preserves the frame rate and copies the first audio stream, if present.
 
 ```bash
 python scripts/upscale_video.py coarse.mp4 enhanced.mp4 --sr-weights weights/tiny_sr4x.safetensors
@@ -231,9 +243,12 @@ python scripts/upscale_video.py coarse.mp4 enhanced.mp4 --sr-weights weights/tin
 
 ### Browser voice interaction
 
-For continuous voice conversation with Qwen Omni and a single browser-facing port, use [Studio](studio/README.md). The push-to-talk benchmark below is a separate application.
+For an ongoing Qwen Omni conversation, use [Studio](#studio-quick-start). The RTX 5090 push-to-talk benchmark below processes one turn at a time and accepts up to 12 seconds of reply audio.
 
-Start the local push-to-talk demo with the same Vidu inputs and TinySR4x weights. A fixture reply lets you try playback and video generation before configuring a voice provider.
+<details>
+<summary>Test playback with a fixed WAV or connect separate voice services</summary>
+
+After the [RTX 5090 build](#build-rtx-5090), try a **fixed reply**. This tests rendering and playback without generating an answer to your question.
 
 ```bash
 ./scripts/run_interactive.sh \
@@ -241,9 +256,9 @@ Start the local push-to-talk demo with the same Vidu inputs and TinySR4x weights
   --sr-weights weights/tiny_sr4x.safetensors --fixture-reply speech.wav
 ```
 
-Open `http://127.0.0.1:18765` in a browser that supports H.264 Media Source Extensions. For a remote GPU, forward port 18765 over SSH. Once the reply audio is available, the server generates the avatar video and sends fragmented MP4 as frames are encoded. It processes one turn at a time and accepts reply audio up to 12 seconds.
+Open [localhost:18765](http://127.0.0.1:18765/) in a browser with H.264 Media Source Extensions support. For a remote server, forward port 18765 over SSH. The server sends fragmented MP4 as it encodes the reply. Per-turn logs go to `runs/interaction_metrics/`.
 
-To generate spoken replies, omit `--fixture-reply` and configure a server with `audio/transcriptions`, `chat/completions`, and `audio/speech` endpoints. The speech endpoint should return WAV. Supply the API key through your environment.
+For **generated replies**, omit `--fixture-reply` and configure a provider with `audio/transcriptions`, `chat/completions` and `audio/speech` endpoints. The speech endpoint must return WAV.
 
 ```bash
 export VIDU_BENCH_BASE_URL=https://your-provider.example/v1
@@ -260,7 +275,7 @@ printf '\n'
   --sr-weights weights/tiny_sr4x.safetensors
 ```
 
-Per-turn timings are saved under `runs/interaction_metrics/`. Set the same `VIDU_GPU_LOCK` path in the batch launcher and browser demo when they share a GPU.
+</details>
 
 ## Real-time benchmarks
 
