@@ -1,18 +1,65 @@
 # Vidu S3 Avatar Mini · Real-Time Rust Runtime on GB10 and RTX 5090
 
 <p align="center">
-  <a href="https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/"><img src="https://img.shields.io/badge/Project%20Page-Live%20Demo-E1FD09?style=flat&amp;logo=github&amp;logoColor=white" alt="Project Page: Live Demo"></a>
+  <a href="https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/"><img src="https://img.shields.io/badge/Project%20Page-Video%20Comparisons-E1FD09?style=flat&amp;logo=github&amp;logoColor=white" alt="Project Page: Video Comparisons"></a>
   <a href="https://huggingface.co/yunfengWu/tiny-sr4x"><img src="https://img.shields.io/badge/Hugging%20Face-Weights-FFD21E?style=flat&amp;logo=huggingface&amp;logoColor=FFD21E" alt="Hugging Face Weights"></a>
   <a href="https://www.modelscope.cn/models/WillWu111/tiny-sr4x"><img src="https://img.shields.io/badge/ModelScope-Weights-624AFF?style=flat" alt="ModelScope Weights"></a>
 </p>
 
 Efficient Vidu S3 uses Rust scheduling, custom C++/CUDA kernels, and native ×4 super-resolution. The [GB10 path](#gb10-generation-and-super-resolution) targets **204 × 458 → 816 × 1832** with two denoising steps. The [RTX 5090 benchmarks](#real-time-benchmarks) cover outputs up to **1344 × 2368**. These paths share model weights, not binaries or timing boundaries.
 
-**[Vidu S3 Studio: live browser calls on RTX 5090](studio/README.md)** · Use your own DashScope key and local weights. Run `bash install.sh`, configure `.env`, then `bash start.sh --share` for a temporary HTTPS link. Studio uses all 24 blocks, three steps and the original W8A8 + BF16 weights.
+**[Start a live avatar call on RTX 5090](#studio-quick-start)** · [Model weights](#model-weights) · [GB10 launcher](#gb10-generation-and-super-resolution)
 
 https://github.com/user-attachments/assets/916977dd-248f-41a1-a41b-b43dcdcda95e
 
 *Five portrait dialogues comparing Vidu S3 with its official Refiner (left) and our pipeline with Real-ESRGAN General ×4 (right). FPS labels refer to prior benchmarks.*
+
+## Studio quick start
+
+Run Studio on **your GPU server** and talk to the avatar from a phone or laptop. The server runs all 24 Avatar Mini blocks with three denoising steps and the original W8A8 + BF16 weights. TinySR4x upscales 288 × 512 to 1152 × 2048. Qwen Omni handles the voice conversation using your DashScope account.
+
+**1. Install on the RTX 5090 server.** Start with the [Linux and CUDA prerequisites](#build-rtx-5090), at least 28 GiB of free GPU memory, Git, Python 3.12 with venv, and Node.js 22.12+ with npm. Keep `ffmpeg` on your `PATH` for both installation and startup. The installer builds the runtime and web client; you do not need to repeat the manual build below.
+
+```bash
+git clone https://github.com/aaaaxiaoxu/Efficient-Vidu-S3.git
+cd Efficient-Vidu-S3
+bash install.sh
+cp -n .env.example .env
+chmod 600 .env
+```
+
+**2. Configure the server.** Prepare the [model weights](#model-weights) separately, including `tiny_sr4x.safetensors`. In `.env`, replace both placeholders. Point `MODEL_PATH` at the directory containing `vidu/`, not a single checkpoint. Use a DashScope key with realtime model access and available quota.
+
+```dotenv
+MODEL_PATH=/absolute/path/to/weights
+DASHSCOPE_API_KEY=your_key
+```
+
+**3. Start a 30-minute session.** The first command checks files and configuration, not your account balance or authentication. The second loads the models and requests a temporary HTTPS link. Omit `--share-minutes 30` to run without a Studio timer.
+
+```bash
+bash start.sh --check
+bash start.sh --share --share-minutes 30
+```
+
+**4. Open the call on your phone or laptop.** Wait for `Public URL` in the server terminal. Open that URL, enter the **Temporary access code** under **访问口令**, click **开始通话** (Start call) and allow microphone access. Wait for **正在聆听** (Listening), then speak. Ask a follow-up in the same call, or click **打断** to interrupt. Click **结束通话** to hang up.
+
+- **Keep the API key on the server.** Never paste it into the browser or commit `.env`. The public relay carries call traffic, and anyone with the link and access code can use your GPU and paid quota. Keep both private. Ctrl+C stops the server and relay early.
+- **Prefer a private connection?** Run `bash start.sh --no-share` instead. The printed `Local URL` is on the GPU host. For a remote server, run `ssh -N -L 127.0.0.1:7860:127.0.0.1:7860 user@your-server` on your laptop, then open `http://127.0.0.1:7860/` there. Replace the host and ports as needed.
+- **Recording a demo?** Capture the browser window with both microphone and system audio enabled. This records both sides of the conversation and the transcript without showing the terminal or credentials.
+
+For other DashScope regions, a custom HTTPS domain or optional WebRTC, see the [Studio guide](studio/README.md). The default uses one browser-facing port for the page, microphone, transcripts and H.264/AAC playback; it does not require TURN or UDP.
+
+<details>
+<summary>中文操作说明</summary>
+
+在自己的 RTX 5090 服务器上执行第 1 步，按[权重目录](#model-weights)准备好模型。安装脚本不会下载权重。在服务器的 `.env` 中填写权重根目录的绝对路径和自己的百炼 Key，再运行第 3 步的两条命令。
+
+在手机或电脑浏览器打开终端打印的 **Public URL**，不要打开服务器的 `localhost`。在「访问口令」里填 **Temporary access code**，不是百炼 Key。点击「开始通话」并允许使用麦克风，等「正在聆听」出现再说话。通话使用你的百炼额度，临时链接验证成功后 30 分钟自动关闭。
+
+录制完整交互时，选择浏览器窗口，同时录制**麦克风**和**系统声音**，这样能保留你的提问、数字人的回答和网页字幕。录制时不要把终端里的口令或 Key 拍进去。
+
+</details>
 
 ## Contributions
 
