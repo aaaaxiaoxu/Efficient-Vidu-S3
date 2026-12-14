@@ -1,0 +1,2 @@
+# Only required when STUDIO_TRANSPORT=webrtc.
+aiortc>=1.14,<2

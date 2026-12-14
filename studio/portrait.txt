@@ -1,0 +1,1 @@
+A continuous, fixed eye-level portrait video. The person in the reference image looks at the viewer and speaks naturally in sync with the driving speech. Preserve the person's identity, hairstyle, clothing, lighting and background. Subtle head movement, gentle expressions and occasional natural blinks.

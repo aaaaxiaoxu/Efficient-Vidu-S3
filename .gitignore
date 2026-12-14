@@ -1,6 +1,11 @@
 .venv/
 .env
 .env.*
+!.env.example
+studio-env/
+studio/web/dist/
+studio/web/node_modules/
+.ruff_cache/
 bin/
 upstream/
 weights/
