@@ -14,6 +14,19 @@ https://github.com/user-attachments/assets/6b2f0cf5-d9b1-40a7-be6e-a0b4c8115adf
 
 ![3×3 portrait crop comparison](https://raw.githubusercontent.com/aaaaxiaoxu/Efficient-Vidu-s3/bdb98c15dc68f5b1044326722743820fcb140b75/assets/portrait_zoom_grid.png)
 
+## 🔥 News
+
+**2026-12-14**
+
+- **[Ascend 910B3](src/ascend910b/)**: Released an offline Avatar Mini pipeline with sparse attention and TinySR4x. One NPU achieved [25.65 FPS](src/ascend910b/README.md#measured-throughput) across three warm 1024 × 2048 renders, including MP4 encoding.
+- **[Vidu S3 Studio](studio/README.md#pipeline)**: The RTX 5090 worker now streams Qwen Omni replies as avatar video and stays loaded across conversation turns.
+- **[NVIDIA GB10](#gb10-generation-and-super-resolution)**: Added two-step NVFP4/BF16 inference with three CUDA streams that overlap denoising, LightVAE decoding and fused TinySR4x upscaling.
+- **[RTX 5090 batch inference](#run-rtx-5090)**: The launcher now defaults to three denoising steps, with optional NVFP4, layer skipping and TinySR4x. You can also [upscale an existing MP4](#upscale-a-video-from-an-existing-vidu-pipeline) without loading Vidu.
+
+**2026-12-13**
+
+- **[Rust and CUDA runtime](#contributions)**: Released the RTX 5090 runtime with overlapping denoising and LightVAE decoding, reusable GPU memory for the KV cache and custom C++/CUDA kernels. We also shared the [TinySR4x weights](#model-weights).
+
 ## Start here
 
 | Goal | Hardware | Entry point |
