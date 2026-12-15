@@ -137,7 +137,7 @@ weights/
 
 Use the complete T5Gemma directory. If you reuse a four-shard encoder-only cache, include its matching `model.safetensors.index.json` and tokenizer files.
 
-The GB10 reference run used G9450 (SHA-256 `d73e832442ff55674bd511058d83b41423cd9ce75a1e28d24aa7d7b37c3eea56`). The loader checks the model structure and runs TinySR4x in FP16. See `sr_sha256` in `timings.json` for the checkpoint used in your run.
+The TinySR4x checkpoint used in the GB10 reference run has SHA-256 `d73e832442ff55674bd511058d83b41423cd9ce75a1e28d24aa7d7b37c3eea56`. The loader checks the model structure and runs TinySR4x in FP16. See `sr_sha256` in `timings.json` for the checkpoint used in your run.
 
 </details>
 
