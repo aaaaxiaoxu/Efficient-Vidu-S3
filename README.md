@@ -1,6 +1,6 @@
 <h1 align="center">Efficient Vidu S3</h1>
 
-<p align="center">Real-time Vidu S3 Avatar Mini inference with Rust and CUDA on NVIDIA RTX 5090 and GB10 and 910B</p>
+<p align="center">Real-time Vidu S3 Avatar Mini inference with Rust and CUDA on NVIDIA RTX 5090 and GB10, plus an offline pipeline on Ascend 910B.</p>
 
 <p align="center">
   <a href="https://aaaaxiaoxu.github.io/Efficient-Vidu-S3/"><img src="https://img.shields.io/badge/Project%20Page-Video%20Comparisons-E1FD09?style=flat&amp;logo=github&amp;logoColor=white" alt="Project Page: Video Comparisons"></a>
